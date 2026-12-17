@@ -7,6 +7,7 @@ import Avatar from './components/Avatar'
 import Badge from './components/Badge'
 import Brand from './components/Brand'
 import Button from './components/Button'
+import VerificationBanner from './components/VerificationBanner'
 import FriendsPage from './pages/FriendsPage'
 import InvitesPage from './pages/InvitesPage'
 import ListPage from './pages/ListPage'
@@ -18,6 +19,7 @@ import SearchPage from './pages/SearchPage'
 import SharedListPage from './pages/SharedListPage'
 import SignInPage from './pages/SignInPage'
 import TitlePage from './pages/TitlePage'
+import VerifyEmailPage from './pages/VerifyEmailPage'
 import { errorMessage } from './lib/format'
 import { usePop } from './lib/spring'
 
@@ -42,9 +44,10 @@ export default function App() {
     onSuccess: () => qc.resetQueries(),
   })
 
-  // The reset link is standalone: it works signed in or out and needs none of
-  // the app shell.
+  // The reset and verification links are standalone: they work signed in or
+  // out and need none of the app shell.
   if (location.pathname === '/reset') return <ResetPasswordPage />
+  if (location.pathname === '/verify') return <VerifyEmailPage />
   if (me.isPending) return <p className="t-body p-8 text-ink-muted">Loading…</p>
   if (me.isError) {
     if (me.error instanceof ApiError && me.error.status === 401) return <SignInPage />
@@ -77,6 +80,7 @@ export default function App() {
           <Button variant="quiet" size="s" onClick={() => signOut.mutate()}>Sign out</Button>
         </div>
       </header>
+      {me.data.is_email_verified === false && <VerificationBanner />}
       <main className="mx-auto max-w-[1280px] px-4 pt-8 pb-16 sm:px-8">
         <Routes>
           <Route path="/" element={<ListsPage />} />

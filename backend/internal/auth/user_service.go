@@ -227,6 +227,11 @@ func (s *UserAuthService) CompletePasswordReset(ctx context.Context, rawToken, n
 	})
 }
 
+// FindOrCreateGoogleUser resolves a Google identity to a local account. A
+// known identity signs in its account. An unknown identity may join an
+// existing verified password account with the same e-mail — both sides prove
+// the address, so no account can be taken over — or a brand-new account is
+// created, with its starter watchlists, in one transaction.
 func (s *UserAuthService) FindOrCreateGoogleUser(ctx context.Context, info GoogleUserInfo) (*domain.User, error) {
 	var oauthAccount domain.OAuthAccount
 	err := s.DB.WithContext(ctx).
@@ -243,9 +248,31 @@ func (s *UserAuthService) FindOrCreateGoogleUser(ctx context.Context, info Googl
 		return nil, err
 	}
 
+	// Auto-linking needs both sides provable: Google verified the address
+	// (email_verified) AND the local password account proved it here. An
+	// unverified local account with the same address keeps its password
+	// sign-in — the unique index refuses the duplicate below, as before.
+	email := strings.ToLower(strings.TrimSpace(info.Email))
+	if info.VerifiedEmail && email != "" {
+		var local domain.User
+		err := s.DB.WithContext(ctx).
+			Where("email = ? AND is_email_verified = ? AND password_hash <> ''", email, true).
+			First(&local).Error
+		switch {
+		case err == nil:
+			link := domain.OAuthAccount{UserID: local.ID, Provider: "google", ProviderUserID: info.ID}
+			if err := s.DB.WithContext(ctx).Create(&link).Error; err != nil {
+				return nil, err
+			}
+			return &local, nil
+		case !errors.Is(err, gorm.ErrRecordNotFound):
+			return nil, err
+		}
+	}
+
 	user := domain.User{
-		Username:        info.Email,
-		Email:           info.Email,
+		Username:        email,
+		Email:           email,
 		IsEmailVerified: info.VerifiedEmail,
 		DisplayName:     info.Name,
 		AvatarURL:       info.Picture,
@@ -271,4 +298,40 @@ func (s *UserAuthService) FindOrCreateGoogleUser(ctx context.Context, info Googl
 	}
 
 	return &user, nil
+}
+
+// CreateVerificationToken issues a fresh address-verification token for the
+// account, valid for mail.VerificationTTL, and retires any earlier unused
+// one: an account holds at most one live verification link, and a resend
+// means the previous link is lost. The raw token is returned once, for the
+// e-mailed link.
+func (s *UserAuthService) CreateVerificationToken(ctx context.Context, userID uuid.UUID) (string, error) {
+	retire := s.DB.WithContext(ctx).
+		Where("user_id = ? AND kind = ? AND used_at IS NULL", userID, domain.EmailTokenVerify).
+		Delete(&domain.EmailToken{})
+	if retire.Error != nil {
+		return "", retire.Error
+	}
+	return CreateEmailToken(ctx, s.DB, userID, domain.EmailTokenVerify, mail.VerificationTTL)
+}
+
+// CompleteEmailVerification consumes a verification token and marks the
+// account's address verified, in one transaction. An unknown, used, expired
+// or reset-kind token is ErrInvalidToken and changes nothing.
+func (s *UserAuthService) CompleteEmailVerification(ctx context.Context, rawToken string) error {
+	return s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		token, err := consumeEmailToken(tx, rawToken, domain.EmailTokenVerify)
+		if err != nil {
+			return err
+		}
+		res := tx.Model(&domain.User{}).Where("id = ?", token.UserID).Update("is_email_verified", true)
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			// The account went away between issuing and using the token.
+			return ErrInvalidToken
+		}
+		return nil
+	})
 }

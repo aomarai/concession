@@ -27,6 +27,8 @@ describe('endpoints', () => {
       ['/auth/password-reset', { method: 'POST', body: { email: 'ada@example.com' } }],
     ],
     ['reset password', () => api.resetPassword('tok', 'correct horse'), ['/auth/password-reset/confirm', { method: 'POST', body: { token: 'tok', password: 'correct horse' } }]],
+    ['verify email', () => api.verifyEmail('tok'), ['/auth/verify-email', { method: 'POST', body: { token: 'tok' } }]],
+    ['resend verification', () => api.resendVerification(), ['/me/verify-email', { method: 'POST' }]],
     ['search', () => api.search('the matrix & co', 2), ['/search?q=the%20matrix%20%26%20co&page=2']],
     ['lists', () => api.listWatchlists(), ['/watchlists?page=1']],
     ['lists page', () => api.listWatchlists(3, 100), ['/watchlists?page=3&per_page=100']],
