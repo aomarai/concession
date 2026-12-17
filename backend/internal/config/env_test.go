@@ -16,6 +16,8 @@ var allConfigEnvKeys = []string{
 	"OAUTH_STATE_COOKIE_NAME", "OAUTH_STATE_COOKIE_PATH",
 	"GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_REDIRECT_URL",
 	"CORS_ALLOWED_ORIGINS", "TMDB_READ_ACCESS_TOKEN", "TMDB_BASE_URL",
+	"MAIL_SMTP_HOST", "MAIL_SMTP_PORT", "MAIL_SMTP_USERNAME", "MAIL_SMTP_PASSWORD", "MAIL_SMTP_MODE", "MAIL_FROM",
+	"APP_BASE_URL",
 }
 
 // unsetAllConfigEnv fully unsets every Config-related env var and restores
@@ -226,6 +228,139 @@ func TestLoadTreatsEmptyDBPortAsUnset(t *testing.T) {
 	}
 	if cfg.DBPort != "5432" {
 		t.Errorf("expected an empty DB_PORT to fall back to 5432, got %q", cfg.DBPort)
+	}
+}
+
+func TestMailDefaults(t *testing.T) {
+	unsetAllConfigEnv(t)
+
+	cfg, err := Load(context.Background())
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cfg.MailSMTPHost != "" {
+		t.Errorf("expected the mailer to be disabled by default, got host %q", cfg.MailSMTPHost)
+	}
+	if cfg.MailSMTPPort != 587 {
+		t.Errorf("expected MAIL_SMTP_PORT default 587, got %d", cfg.MailSMTPPort)
+	}
+	if cfg.MailSMTPMode != "starttls" {
+		t.Errorf("expected MAIL_SMTP_MODE default starttls, got %q", cfg.MailSMTPMode)
+	}
+	if cfg.AppBaseURL != "" {
+		t.Errorf("expected AppBaseURL to be empty by default, got %q", cfg.AppBaseURL)
+	}
+}
+
+func TestMailConfigReadsEnvVars(t *testing.T) {
+	unsetAllConfigEnv(t)
+	t.Setenv("MAIL_SMTP_HOST", "smtp.example.com")
+	t.Setenv("MAIL_SMTP_PORT", "465")
+	t.Setenv("MAIL_SMTP_USERNAME", "mailer")
+	t.Setenv("MAIL_SMTP_PASSWORD", "hunter2")
+	t.Setenv("MAIL_SMTP_MODE", "implicit")
+	t.Setenv("MAIL_FROM", "no-reply@example.com")
+	t.Setenv("APP_BASE_URL", "https://watch.example.com")
+
+	cfg, err := Load(context.Background())
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	cases := []struct {
+		name string
+		got  string
+		want string
+	}{
+		{"MailSMTPHost", cfg.MailSMTPHost, "smtp.example.com"},
+		{"MailSMTPUsername", cfg.MailSMTPUsername, "mailer"},
+		{"MailSMTPPassword", cfg.MailSMTPPassword, "hunter2"},
+		{"MailSMTPMode", cfg.MailSMTPMode, "implicit"},
+		{"MailFrom", cfg.MailFrom, "no-reply@example.com"},
+		{"AppBaseURL", cfg.AppBaseURL, "https://watch.example.com"},
+	}
+	for _, tc := range cases {
+		if tc.got != tc.want {
+			t.Errorf("%s = %q, want %q", tc.name, tc.got, tc.want)
+		}
+	}
+	if cfg.MailSMTPPort != 465 {
+		t.Errorf("MailSMTPPort = %d, want 465", cfg.MailSMTPPort)
+	}
+}
+
+func TestMailConfigValidation(t *testing.T) {
+	cases := []struct {
+		name string
+		env  map[string]string
+		want string // substring of the expected error; empty = loads fine
+	}{
+		{"complete config", map[string]string{
+			"MAIL_SMTP_HOST": "smtp.example.com",
+			"MAIL_FROM":      "no-reply@example.com",
+		}, ""},
+		{"uppercase mode", map[string]string{
+			"MAIL_SMTP_HOST": "smtp.example.com",
+			"MAIL_FROM":      "no-reply@example.com",
+			"MAIL_SMTP_MODE": "IMPLICIT",
+		}, ""},
+		{"missing sender", map[string]string{
+			"MAIL_SMTP_HOST": "smtp.example.com",
+		}, "MAIL_FROM"},
+		{"display-name sender", map[string]string{
+			"MAIL_SMTP_HOST": "smtp.example.com",
+			"MAIL_FROM":      "Concession <no-reply@example.com>",
+		}, "MAIL_FROM"},
+		{"zero port", map[string]string{
+			"MAIL_SMTP_HOST": "smtp.example.com",
+			"MAIL_FROM":      "no-reply@example.com",
+			"MAIL_SMTP_PORT": "0",
+		}, "MAIL_SMTP_PORT"},
+		{"huge port", map[string]string{
+			"MAIL_SMTP_HOST": "smtp.example.com",
+			"MAIL_FROM":      "no-reply@example.com",
+			"MAIL_SMTP_PORT": "70000",
+		}, "MAIL_SMTP_PORT"},
+		{"bogus mode", map[string]string{
+			"MAIL_SMTP_HOST": "smtp.example.com",
+			"MAIL_FROM":      "no-reply@example.com",
+			"MAIL_SMTP_MODE": "carrion",
+		}, "MAIL_SMTP_MODE"},
+		{"disabled mailer ignores the rest", map[string]string{
+			"MAIL_FROM":      "not-an-address",
+			"MAIL_SMTP_MODE": "carrion",
+			"MAIL_SMTP_PORT": "0",
+		}, ""},
+		{"bad app url scheme", map[string]string{
+			"APP_BASE_URL": "ftp://example.com",
+		}, "APP_BASE_URL"},
+		{"app url without host", map[string]string{
+			"APP_BASE_URL": "http://",
+		}, "APP_BASE_URL"},
+		{"unparseable app url", map[string]string{
+			"APP_BASE_URL": "http://[::1",
+		}, "APP_BASE_URL"},
+		{"https app url", map[string]string{
+			"APP_BASE_URL": "https://watch.example.com",
+		}, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			unsetAllConfigEnv(t)
+			for k, v := range tc.env {
+				t.Setenv(k, v)
+			}
+			cfg, err := Load(context.Background())
+			switch {
+			case tc.want == "" && err != nil:
+				t.Fatalf("unexpected error: %v", err)
+			case tc.want == "":
+				_ = cfg
+			case err == nil:
+				t.Fatalf("expected an error containing %q, got nil", tc.want)
+			case !strings.Contains(err.Error(), tc.want):
+				t.Errorf("expected an error containing %q, got %v", tc.want, err)
+			}
+		})
 	}
 }
 

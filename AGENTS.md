@@ -33,6 +33,7 @@ concession/
 │       ├── keyedlock/      # Per-key mutexes to make check-then-write sequences atomic
 │       ├── handlers/       # Gin handlers and middleware (auth, CORS, health, errors)
 │       ├── logging/        # slog JSON logger + request middleware
+│       ├── mail/           # Transactional mail: SMTP sender + templates (nil when MAIL_SMTP_HOST is empty)
 │       └── testutil/       # Shared test helpers (in-memory DB, failure injection)
 ├── docs/                   # API.md (endpoint reference), DEVELOPMENT.md (setup, testing, coverage)
 ├── design/                 # Design tokens (tokens.json), brand files (brand/), FigCraft prototype
@@ -50,6 +51,7 @@ concession/
 - Models embed `domain.BaseUUID` (UUID PK, soft delete). Soft deletes do not fire FK cascades, so use the `Delete*Cascade` helpers.
 - Live updates: services publish tiny change events (what changed, never contents) through a nil-safe `Publisher` after a *successful* write; the SSE handler re-checks access per event and only ends a stream on "not found", not on transient DB errors. Streams must end at shutdown (hub.Close).
 - People in API responses are always `domain.PublicUser` (id, display name, avatar), never e-mail. Notifications are best-effort side effects: services call a nil-safe `Notifier` and log failures instead of failing the action.
+- Transactional mail goes through `internal/mail` with the same nil-safe contract: `New` returns a nil `Sender` when `MAIL_SMTP_HOST` is empty and callers log-and-continue instead of failing the request. Templates and the token TTLs (`VerificationTTL`, `ResetTTL`) live there — anything that stores a verification or reset token uses those constants so the mail and the database agree on expiry. Never log mail contents.
 - Friendships use a canonical user pair (`domain.OrderedPair`) with a unique index; declining/cancelling/unfriending hard-deletes the row.
 - Collaborators are hard-deleted on removal/decline (unique list+user index), so people can be re-invited; invitations are `Collaborator` rows with status `pending`.
 - Account deletion uses `domain.PurgeUser`: a hard delete (soft-deleted rows included) in one transaction, because the e-mail, sessions and OAuth links must really go and the unique indexes must be freed. Postgres enforces the foreign keys to `users`, so any new table that references a user must be added to `PurgeUser`; `TestPurgeUserOnPostgres` (set `TEST_POSTGRES_DSN`, see `docs/DEVELOPMENT.md`) catches a miss, SQLite tests cannot. It locks the user row first so in-flight writes finish before the purge looks at their tables, and uses subqueries (not ID lists) so a huge account cannot hit the bind-parameter limit. In GORM, take a fresh `tx.Unscoped()` per statement: a reused handle accumulates conditions. Writes that create a row pointing at another user (e.g. `friends.Send`) share-lock that user's row (`clause.Locking{Strength: "SHARE"}`) in their transaction, so a concurrent deletion cannot leave an orphan; use `testutil.NewPostgresDB` for tests that need real locking.
@@ -70,7 +72,7 @@ concession/
 
 ## Configuration
 
-See `backend/.env.example`. Secrets (Google client secret, TMDB token) live in `backend/.env` (gitignored) or the environment, never in the repo.
+See `backend/.env.example`. Secrets (Google client secret, TMDB token, SMTP password) live in `backend/.env` (gitignored) or the environment, never in the repo.
 
 ## Roadmap
 
