@@ -17,12 +17,12 @@ concession/
 │   ├── cmd/server/main.go  # Entry point: config, DB, router, graceful shutdown
 │   └── internal/
 │       ├── auth/           # Sessions, cookies, Google user find/create
-│       ├── catalog/        # Fetch-and-store titles from TMDB (movies, shows, seasons, genres)
+│       ├── catalog/        # Fetch-and-store titles from TMDB (movies, shows, seasons, genres) + popular/recommendation discovery
 │       ├── tmdb/           # TMDB v3 API client (bearer token, TTL cache)
 │       ├── config/         # Env config (go-envconfig), OAuth config
 │       ├── domain/         # GORM models + cascade delete helpers
-│       ├── watchlist/      # Watchlist/item CRUD, ordering and role checks (owner/editor/viewer)
-│       ├── progress/       # Per-user watch status and show season/episode progress
+│       ├── watchlist/      # Watchlist/item CRUD, ordering, role checks (owner/editor/viewer) and JSON import/export
+│       ├── progress/       # Per-user watch status, show season/episode progress and next-episode lookup
 │       ├── reviews/        # Ratings (1-10) and reviews; one per user per title; author-only edits
 │       ├── events/         # In-process pub/sub hub behind the live-update (SSE) stream
 │       ├── friends/        # Friend requests and the friends list (one Friendship row per user pair)

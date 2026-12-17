@@ -48,9 +48,11 @@ The client IP is the TCP peer unless the request comes through a proxy listed in
 | PATCH | `/api/v1/me` | yes | Body with `display_name` and/or `username`. `display_name`: 1-50 characters, no control characters. `username`: 3-32 characters of `a-z`, `0-9`, `.`, `_`, `-` (upper case is lower-cased; no `@`, so it can never look like an e-mail address). Any invalid field rejects the whole request (`400`); a taken username is `409`. Returns the updated user. New accounts start with their Google e-mail as the username, which stays valid until changed |
 | DELETE | `/api/v1/me` | yes | Permanently deletes the account. Body `{"confirm": "<your username or e-mail>"}` (any case), otherwise `400` and nothing is deleted. Removes your lists (with their items and members), memberships, reviews, watch progress, friendships, notifications to you and about you, sessions, e-mail tokens and the Google link, and clears the session cookie. Items you added to other people's lists stay, attributed to the list's owner. The e-mail address is freed, so the same Google account can sign up again as a new, empty account. `204` |
 | GET | `/api/v1/search?q=&page=` | yes | Search movies and TV shows on TMDB (people are filtered out). Empty `q` returns no results. `page` ≥ 1 |
+| GET | `/api/v1/popular?kind=&page=` | yes | TMDB's popular list for `kind`, which must be `movie` or `show` (`400` otherwise), in the search-result shape. `page` ≥ 1 |
 | GET | `/api/v1/movies/:tmdb_id` | yes | A movie by TMDB ID, with genres and top-billed actors |
 | GET | `/api/v1/shows/:tmdb_id` | yes | A show by TMDB ID, with genres and season summaries |
 | GET | `/api/v1/shows/:tmdb_id/seasons/:season` | yes | One season of a show with its episodes (`season` 0 = specials) |
+| GET | `/api/v1/movies/:tmdb_id/recommendations`, `/api/v1/shows/:tmdb_id/recommendations?page=` | yes | TMDB's recommended titles for that title, in the search-result shape. `404` when TMDB does not know the title |
 
 ### Catalog behavior
 
@@ -78,6 +80,8 @@ A watchlist holds either movies or shows (`type`). Roles: **owner** (the creator
 | PATCH | `/api/v1/watchlists/:id/items/:item_id` | owner, editor | Body `{notes}` |
 | DELETE | `/api/v1/watchlists/:id/items/:item_id` | owner, editor | Removes the item and closes the gap in positions. `204` |
 | PUT | `/api/v1/watchlists/:id/items/order` | owner, editor | Body `{item_ids:[...]}` listing **every** item exactly once in the new order, else `400`. `204` |
+| GET | `/api/v1/watchlists/export` | any user | `{"version":1,"watchlists":[...]}`: every list you **own** (not ones you collaborate on), each with its `title`, `description`, `type` and `items` (`{tmdb_id, notes}`) in order |
+| POST | `/api/v1/watchlists/import` | any user | Body `{"version", "watchlists":[{title, description?, type, items:[{tmdb_id, notes?}]}]}`; `version` is `0` or `1`, else `400`. Creates **new private lists you own** — existing lists are never touched and nobody is notified. All-or-nothing: an invalid list, a title TMDB does not know, or a storage failure rolls the whole import back (`400` for invalid input, `404`/`502` for title problems). At most 1000 items across all lists; items repeated within a list are kept once and counted as skipped. `200 {"watchlists":[{title, items, skipped}]}`, one entry per imported list |
 
 Limits: title 200 characters, description and notes 2000. New users automatically get the lists "Movies to watch" and "Shows to watch".
 
@@ -165,6 +169,7 @@ Personal tracking, separate from watchlists. `:kind` is `movies` or `shows`; `:t
 |---|---|---|
 | GET | `/api/v1/me/progress?kind=&status=&page=&per_page=` | `{progress, page, per_page, total}`, most recently updated first, each with its `movie` or `show`. The filters are optional; `total` counts everything matching them. Paging as for the other lists (20 per page by default, at most 100) |
 | GET | `/api/v1/me/progress/:kind/:tmdb_id` | One record; `404` if not tracked |
+| GET | `/api/v1/me/progress/:kind/:tmdb_id/next-episode` | Shows only. `{"next_episode": {season_number, episode_number, title, air_date?}}`: the first stored episode after the last-watched one, or `null` when nothing is stored beyond it. `400` for `kind=movies`; `404` when the show is not tracked |
 | PUT | `/api/v1/me/progress/:kind/:tmdb_id` | Create or update. Body `{status, last_season_num?, last_episode_num?}`; `status` is `plan_to_watch`, `watching`, `completed` or `dropped`. Season/episode are for shows only, and an episode needs a season. The title is fetched from TMDB if needed |
 | DELETE | `/api/v1/me/progress/:kind/:tmdb_id` | Stop tracking. `204` |
 
