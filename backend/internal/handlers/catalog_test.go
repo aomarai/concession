@@ -35,6 +35,18 @@ func newCatalogRouter(t *testing.T) *gin.Engine {
 			w.WriteHeader(http.StatusInternalServerError)
 		case "/movie/500":
 			w.WriteHeader(http.StatusInternalServerError)
+		case "/movie/popular":
+			_, _ = w.Write([]byte(`{"page":1,"results":[{"id":603,"title":"The Matrix"}]}`))
+		case "/tv/popular":
+			if r.URL.Query().Get("page") == "9" {
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
+			_, _ = w.Write([]byte(`{"page":1,"results":[{"id":1396,"name":"Breaking Bad"}]}`))
+		case "/movie/603/recommendations", "/tv/1396/recommendations":
+			_, _ = w.Write([]byte(`{"page":1,"results":[{"id":497,"title":"Sicario"}]}`))
+		case "/movie/500/recommendations":
+			w.WriteHeader(http.StatusInternalServerError)
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -88,6 +100,17 @@ func TestCatalogHandlers(t *testing.T) {
 		{"search non-numeric page", "/api/v1/search?q=x&page=abc", 400, "bad_request"},
 		{"search empty query", "/api/v1/search", 200, ""},
 		{"search with page", "/api/v1/search?q=matrix&page=2", 200, ""},
+		{"popular movies ok", "/api/v1/popular?kind=movie", 200, ""},
+		{"popular shows ok", "/api/v1/popular?kind=show", 200, ""},
+		{"popular missing kind", "/api/v1/popular", 400, "bad_request"},
+		{"popular unknown kind", "/api/v1/popular?kind=comics", 400, "bad_request"},
+		{"popular bad page", "/api/v1/popular?kind=movie&page=0", 400, "bad_request"},
+		{"popular upstream failure", "/api/v1/popular?kind=show&page=9", 502, "upstream_error"},
+		{"recommendations movies ok", "/api/v1/movies/603/recommendations", 200, ""},
+		{"recommendations shows ok", "/api/v1/shows/1396/recommendations", 200, ""},
+		{"recommendations bad id", "/api/v1/movies/abc/recommendations", 400, "bad_request"},
+		{"recommendations bad page", "/api/v1/shows/1396/recommendations?page=x", 400, "bad_request"},
+		{"recommendations upstream failure", "/api/v1/movies/500/recommendations", 502, "upstream_error"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -134,5 +157,25 @@ func TestShowAndSeasonEndpointsReturnStoredData(t *testing.T) {
 	}
 	if len(season.Episodes) != 1 || season.Episodes[0].Title != "Pilot" {
 		t.Errorf("unexpected season %+v", season)
+	}
+}
+
+func TestPopularStampsMediaType(t *testing.T) {
+	r := newCatalogRouter(t)
+
+	var movies tmdb.SearchResponse
+	if err := json.Unmarshal(doGet(r, "/api/v1/popular?kind=movie").Body.Bytes(), &movies); err != nil {
+		t.Fatal(err)
+	}
+	if len(movies.Results) != 1 || movies.Results[0].MediaType != "movie" || movies.Results[0].Title != "The Matrix" {
+		t.Errorf("popular movies = %+v", movies.Results)
+	}
+
+	var shows tmdb.SearchResponse
+	if err := json.Unmarshal(doGet(r, "/api/v1/popular?kind=show").Body.Bytes(), &shows); err != nil {
+		t.Fatal(err)
+	}
+	if len(shows.Results) != 1 || shows.Results[0].MediaType != "tv" || shows.Results[0].Name != "Breaking Bad" {
+		t.Errorf("popular shows = %+v", shows.Results)
 	}
 }

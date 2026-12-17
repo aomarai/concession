@@ -199,6 +199,8 @@ func TestWatchlistServerErrors(t *testing.T) {
 	}{
 		{"create", http.MethodPost, "/watchlists", map[string]any{"title": "t", "type": "movie"}, "create", "watchlists"},
 		{"list", http.MethodGet, "/watchlists", nil, "query", "collaborators"},
+		{"export", http.MethodGet, "/watchlists/export", nil, "query", "watchlists"},
+		{"import", http.MethodPost, "/watchlists/import", map[string]any{"watchlists": []watchlist.ExportList{{Title: "t", Type: domain.WatchlistTypeMovie}}}, "create", "watchlists"},
 		{"get", http.MethodGet, "/watchlists/{id}", nil, "query", "watchlist_items"},
 		{"update", http.MethodPatch, "/watchlists/{id}", map[string]any{"title": "x"}, "update", "watchlists"},
 		{"delete", http.MethodDelete, "/watchlists/{id}", nil, "delete", "watchlists"},
@@ -222,17 +224,79 @@ func replace(s string, pairs ...string) string {
 	return strings.NewReplacer(pairs...).Replace(s)
 }
 
+type importBody struct {
+	Watchlists []watchlist.ImportResult `json:"watchlists"`
+}
+
+func TestExportImportEndpoints(t *testing.T) {
+	a := newAPI(t)
+	owner := uuid.New()
+	l := a.createList(owner, "movie")
+	a.addItem(owner, l.ID, 10)
+
+	w := a.do(owner, http.MethodGet, "/watchlists/export", nil)
+	a.expect(w, http.StatusOK, "")
+	exp := decode[watchlist.Export](t, w)
+	if exp.Version != watchlist.ExportVersion || len(exp.Watchlists) != 1 {
+		t.Fatalf("export = %+v", exp)
+	}
+	if got := exp.Watchlists[0]; got.Title != "Friday" || got.Type != domain.WatchlistTypeMovie ||
+		len(got.Items) != 1 || got.Items[0].TMDBID != 10 {
+		t.Errorf("export list = %+v", got)
+	}
+
+	// Importing creates the lists for the importer and touches nothing else.
+	other := uuid.New()
+	w = a.do(other, http.MethodPost, "/watchlists/import", map[string]any{
+		"version":    watchlist.ExportVersion,
+		"watchlists": exp.Watchlists,
+	})
+	a.expect(w, http.StatusOK, "")
+	imp := decode[importBody](t, w)
+	if len(imp.Watchlists) != 1 || imp.Watchlists[0].Title != "Friday" || imp.Watchlists[0].Items != 1 || imp.Watchlists[0].Skipped != 0 {
+		t.Errorf("import = %+v", imp.Watchlists)
+	}
+	mine := decode[listBody](t, a.do(other, http.MethodGet, "/watchlists", nil))
+	theirs := decode[listBody](t, a.do(owner, http.MethodGet, "/watchlists", nil))
+	if len(mine.Watchlists) != 1 || mine.Watchlists[0].Title != "Friday" || len(theirs.Watchlists) != 1 {
+		t.Errorf("other=%+v owner=%+v", mine.Watchlists, theirs.Watchlists)
+	}
+
+	// A payload without a version is accepted; an unknown one is not.
+	w = a.do(other, http.MethodPost, "/watchlists/import", map[string]any{
+		"watchlists": []watchlist.ExportList{{Title: "NoVersion", Type: domain.WatchlistTypeShow}},
+	})
+	a.expect(w, http.StatusOK, "")
+	a.expect(a.do(other, http.MethodPost, "/watchlists/import", map[string]any{
+		"version": 2, "watchlists": []watchlist.ExportList{},
+	}), http.StatusBadRequest, "bad_request")
+
+	// Bad bodies and empty payloads are rejected.
+	a.expect(a.do(other, http.MethodPost, "/watchlists/import", "{"), http.StatusBadRequest, "bad_request")
+	a.expect(a.do(other, http.MethodPost, "/watchlists/import", map[string]any{"watchlists": []watchlist.ExportList{}}), http.StatusBadRequest, "bad_request")
+
+	// Export only ever sees the caller's own lists.
+	third := uuid.New()
+	a.createList(third, "movie")
+	exp = decode[watchlist.Export](t, a.do(owner, http.MethodGet, "/watchlists/export", nil))
+	if len(exp.Watchlists) != 1 || exp.Watchlists[0].Title != "Friday" {
+		t.Errorf("export after a third user = %+v", exp.Watchlists)
+	}
+}
+
 func TestUnauthenticatedRequestsGet500FromHandlers(t *testing.T) {
 	a := newAPI(t)
 	id, item := uuid.NewString(), uuid.NewString()
 	for _, tc := range []struct{ method, path string }{
 		{http.MethodPost, "/watchlists"}, {http.MethodGet, "/watchlists"},
+		{http.MethodGet, "/watchlists/export"}, {http.MethodPost, "/watchlists/import"},
 		{http.MethodGet, "/watchlists/" + id}, {http.MethodPatch, "/watchlists/" + id},
 		{http.MethodDelete, "/watchlists/" + id}, {http.MethodPost, "/watchlists/" + id + "/items"},
 		{http.MethodPatch, "/watchlists/" + id + "/items/" + item}, {http.MethodDelete, "/watchlists/" + id + "/items/" + item},
 		{http.MethodPut, "/watchlists/" + id + "/items/order"},
 		{http.MethodGet, "/me/progress"}, {http.MethodGet, "/me/progress/movies/1"},
 		{http.MethodPut, "/me/progress/movies/1"}, {http.MethodDelete, "/me/progress/movies/1"},
+		{http.MethodGet, "/me/progress/shows/1/next-episode"},
 	} {
 		a.expect(a.do(uuid.Nil, tc.method, tc.path, nil), http.StatusInternalServerError, "internal_error")
 	}

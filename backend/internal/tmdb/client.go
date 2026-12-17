@@ -177,6 +177,43 @@ func (c *Client) GetSeason(ctx context.Context, showID int64, seasonNumber int) 
 	return &s, nil
 }
 
+// GetPopular returns TMDB's popular titles for mediaType ("movie" or "tv").
+// These endpoints do not stamp media_type on their results, so the client
+// fills it in; everything else matches the search shape.
+func (c *Client) GetPopular(ctx context.Context, mediaType string, page int) (*SearchResponse, error) {
+	var res SearchResponse
+	if err := c.get(ctx, "/"+mediaType+"/popular", pageValues(page), &res); err != nil {
+		return nil, err
+	}
+	stampMediaType(&res, mediaType)
+	return &res, nil
+}
+
+// GetRecommendations returns the titles TMDB recommends for one movie or
+// show; the shape and the media_type stamping match GetPopular.
+func (c *Client) GetRecommendations(ctx context.Context, mediaType string, id int64, page int) (*SearchResponse, error) {
+	var res SearchResponse
+	path := fmt.Sprintf("/%s/%d/recommendations", mediaType, id)
+	if err := c.get(ctx, path, pageValues(page), &res); err != nil {
+		return nil, err
+	}
+	stampMediaType(&res, mediaType)
+	return &res, nil
+}
+
+func pageValues(page int) url.Values {
+	if page < 1 {
+		page = 1
+	}
+	return url.Values{"page": {strconv.Itoa(page)}}
+}
+
+func stampMediaType(res *SearchResponse, mediaType string) {
+	for i := range res.Results {
+		res.Results[i].MediaType = mediaType
+	}
+}
+
 // Genres returns the combined movie and TV genre lists.
 func (c *Client) Genres(ctx context.Context) ([]Genre, error) {
 	seen := map[int]bool{}

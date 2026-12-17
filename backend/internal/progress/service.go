@@ -176,6 +176,43 @@ func (s *Service) Delete(ctx context.Context, userID uuid.UUID, kind domain.Item
 	return nil
 }
 
+// NextEpisode is the first stored episode after the user's last-watched one.
+type NextEpisode struct {
+	SeasonNumber  uint32     `json:"season_number"`
+	EpisodeNumber uint32     `json:"episode_number"`
+	Title         string     `json:"title"`
+	AirDate       *time.Time `json:"air_date,omitempty"`
+}
+
+// NextEpisode returns the first stored episode after the user's last-watched
+// one for a tracked show, ordered by season then episode. A show whose stored
+// episodes end at (or before) the last-watched one reports a nil NextEpisode.
+// An untracked show answers svcerr.ErrNotFound, like Get.
+func (s *Service) NextEpisode(ctx context.Context, userID uuid.UUID, tmdbID int64) (*NextEpisode, error) {
+	v, err := s.Get(ctx, userID, domain.ItemTypeShow, tmdbID)
+	if err != nil {
+		return nil, err
+	}
+	var ep domain.Episode
+	err = s.DB.WithContext(ctx).
+		Where("show_id = ? AND (season_number > ? OR (season_number = ? AND episode_number > ?))",
+			v.Show.ID, v.LastSeasonNum, v.LastSeasonNum, v.LastEpisodeNum).
+		Order("season_number ASC, episode_number ASC").
+		First(&ep).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	next := &NextEpisode{SeasonNumber: ep.SeasonNumber, EpisodeNumber: ep.EpisodeNumber, Title: ep.Title}
+	if !ep.AirDate.IsZero() {
+		air := ep.AirDate
+		next.AirDate = &air
+	}
+	return next, nil
+}
+
 // Filter narrows List; zero values match everything.
 type Filter struct {
 	Kind   domain.ItemType

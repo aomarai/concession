@@ -22,6 +22,7 @@ func (h *ProgressHandler) RegisterRoutes(r gin.IRoutes) {
 	r.GET("/me/progress/:kind/:tmdb_id", h.Get)
 	r.PUT("/me/progress/:kind/:tmdb_id", h.Set)
 	r.DELETE("/me/progress/:kind/:tmdb_id", h.Delete)
+	r.GET("/me/progress/:kind/:tmdb_id/next-episode", h.NextEpisode)
 }
 
 // target parses the :kind and :tmdb_id path parameters.
@@ -106,6 +107,30 @@ func (h *ProgressHandler) Set(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, v)
+}
+
+// NextEpisode serves GET /me/progress/:kind/:tmdb_id/next-episode: the first
+// stored episode after the user's last-watched one. Nothing beyond it is
+// 200 with a null next_episode; an untracked show is 404, like Get.
+func (h *ProgressHandler) NextEpisode(c *gin.Context) {
+	userID, ok := currentUserID(c)
+	if !ok {
+		return
+	}
+	kind, tmdbID, ok := progressTarget(c)
+	if !ok {
+		return
+	}
+	if kind != domain.ItemTypeShow {
+		RespondError(c, http.StatusBadRequest, "bad_request", "Next episode is for shows only")
+		return
+	}
+	next, err := h.svc.NextEpisode(c.Request.Context(), userID, tmdbID)
+	if err != nil {
+		RespondServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"next_episode": next})
 }
 
 func (h *ProgressHandler) Delete(c *gin.Context) {

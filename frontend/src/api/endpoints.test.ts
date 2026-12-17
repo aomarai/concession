@@ -30,6 +30,15 @@ describe('endpoints', () => {
     ['verify email', () => api.verifyEmail('tok'), ['/auth/verify-email', { method: 'POST', body: { token: 'tok' } }]],
     ['resend verification', () => api.resendVerification(), ['/me/verify-email', { method: 'POST' }]],
     ['search', () => api.search('the matrix & co', 2), ['/search?q=the%20matrix%20%26%20co&page=2']],
+    ['popular movies', () => api.getPopular('movie'), ['/popular?kind=movie']],
+    ['popular shows', () => api.getPopular('show'), ['/popular?kind=show']],
+    ['recommendations', () => api.getRecommendations('shows', 1396), ['/shows/1396/recommendations']],
+    ['export lists', () => api.exportWatchlists(), ['/watchlists/export']],
+    [
+      'import lists',
+      () => api.importWatchlists({ version: 1, watchlists: [] }),
+      ['/watchlists/import', { method: 'POST', body: { version: 1, watchlists: [] } }],
+    ],
     ['lists', () => api.listWatchlists(), ['/watchlists?page=1']],
     ['lists page', () => api.listWatchlists(3, 100), ['/watchlists?page=3&per_page=100']],
     ['list', () => api.getWatchlist('l1'), ['/watchlists/l1']],
@@ -124,5 +133,24 @@ describe('getProgress', () => {
   it('rethrows other errors', async () => {
     vi.mocked(request).mockRejectedValueOnce(new ApiError(500, 'internal', 'boom'))
     await expect(api.getProgress('movies', 1)).rejects.toThrow('boom')
+  })
+})
+
+describe('getProgressNextEpisode', () => {
+  it('returns the next episode', async () => {
+    const next = { season_number: 3, episode_number: 4, title: 'Face Off' }
+    vi.mocked(request).mockResolvedValueOnce({ next_episode: next })
+    await expect(api.getProgressNextEpisode('shows', 1396)).resolves.toEqual(next)
+    expect(request).toHaveBeenCalledWith('/me/progress/shows/1396/next-episode')
+  })
+
+  it('treats 404 as "not tracked"', async () => {
+    vi.mocked(request).mockRejectedValueOnce(new ApiError(404, 'not_found', 'nope'))
+    await expect(api.getProgressNextEpisode('shows', 1396)).resolves.toBeNull()
+  })
+
+  it('rethrows other errors', async () => {
+    vi.mocked(request).mockRejectedValueOnce(new ApiError(500, 'internal', 'boom'))
+    await expect(api.getProgressNextEpisode('shows', 1396)).rejects.toThrow('boom')
   })
 })

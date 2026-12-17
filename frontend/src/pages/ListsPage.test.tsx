@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react'
+import { fireEvent, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import ListsPage from './ListsPage'
 import { ApiError } from '../api/client'
@@ -12,6 +12,8 @@ const list: WatchlistSummary = {
   id: 'l1', owner_id: 'u1', title: 'Friday night', description: 'cozy', privacy: 'private',
   type: 'movie', role: 'owner', item_count: 3,
 }
+
+afterEach(() => vi.restoreAllMocks())
 
 describe('ListsPage', () => {
   it('lists watchlists with links', async () => {
@@ -70,6 +72,81 @@ describe('ListsPage', () => {
     vi.mocked(api.listWatchlists).mockResolvedValue(watchlistPage([{ ...list, type: 'show' }]))
     renderWithProviders(<ListsPage />)
     expect(await screen.findByText('TV shows')).toBeInTheDocument()
+  })
+
+  it('exports the watchlists as a JSON download', async () => {
+    const data = {
+      version: 1,
+      watchlists: [{ title: 'Friday night', description: 'cozy', type: 'movie' as const, items: [{ tmdb_id: 603, notes: 'x' }] }],
+    }
+    vi.mocked(api.listWatchlists).mockResolvedValue(watchlistPage([list]))
+    vi.mocked(api.exportWatchlists).mockResolvedValue(data)
+    const createObjectURL = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:export')
+    const revokeObjectURL = vi.spyOn(URL, 'revokeObjectURL').mockReturnValue(undefined)
+    renderWithProviders(<ListsPage />)
+    await screen.findByRole('link', { name: /friday night/i })
+    await userEvent.click(screen.getByRole('button', { name: /export lists/i }))
+    expect(api.exportWatchlists).toHaveBeenCalled()
+    expect(createObjectURL).toHaveBeenCalledTimes(1)
+    const blob = createObjectURL.mock.calls[0][0] as Blob
+    expect(JSON.parse(await blob.text())).toEqual(data)
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:export')
+  })
+
+  it('imports lists from a picked JSON file', async () => {
+    vi.mocked(api.listWatchlists).mockResolvedValue(watchlistPage([]))
+    vi.mocked(api.importWatchlists).mockResolvedValue({ watchlists: [{ title: 'Friday night', items: 1, skipped: 0 }] })
+    renderWithProviders(<ListsPage />)
+    await screen.findByText(/no lists yet/i)
+    const body = { version: 1, watchlists: [{ title: 'Friday night', description: 'cozy', type: 'movie', items: [{ tmdb_id: 603, notes: '' }] }] }
+    await userEvent.upload(
+      screen.getByLabelText(/import lists from a json file/i),
+      new File([JSON.stringify(body)], 'watchlists.json', { type: 'application/json' }),
+    )
+    expect(api.importWatchlists).toHaveBeenCalledWith(body)
+    expect(await screen.findByText(/lists imported/i)).toBeInTheDocument()
+    await vi.waitFor(() => expect(api.listWatchlists).toHaveBeenCalledTimes(2))
+  })
+
+  it('rejects a file that is not a JSON export', async () => {
+    vi.mocked(api.listWatchlists).mockResolvedValue(watchlistPage([]))
+    renderWithProviders(<ListsPage />)
+    await screen.findByText(/no lists yet/i)
+    await userEvent.upload(
+      screen.getByLabelText(/import lists from a json file/i),
+      new File(['nope'], 'bad.json', { type: 'application/json' }),
+    )
+    expect(await screen.findByRole('alert')).toHaveTextContent(/could not be read/i)
+    expect(api.importWatchlists).not.toHaveBeenCalled()
+  })
+
+  it('ignores a cancelled file selection', async () => {
+    vi.mocked(api.listWatchlists).mockResolvedValue(watchlistPage([]))
+    renderWithProviders(<ListsPage />)
+    await screen.findByText(/no lists yet/i)
+    fireEvent.change(screen.getByLabelText(/import lists from a json file/i), { target: { files: [] } })
+    expect(api.importWatchlists).not.toHaveBeenCalled()
+  })
+
+  it('shows import errors', async () => {
+    vi.mocked(api.listWatchlists).mockResolvedValue(watchlistPage([]))
+    vi.mocked(api.importWatchlists).mockRejectedValue(new ApiError(400, 'bad_request', 'no lists to import'))
+    renderWithProviders(<ListsPage />)
+    await screen.findByText(/no lists yet/i)
+    await userEvent.upload(
+      screen.getByLabelText(/import lists from a json file/i),
+      new File([JSON.stringify({ version: 1, watchlists: [] })], 'e.json', { type: 'application/json' }),
+    )
+    expect(await screen.findByRole('alert')).toHaveTextContent('no lists to import')
+  })
+
+  it('shows export errors', async () => {
+    vi.mocked(api.listWatchlists).mockResolvedValue(watchlistPage([]))
+    vi.mocked(api.exportWatchlists).mockRejectedValue(new ApiError(500, 'internal', 'db down'))
+    renderWithProviders(<ListsPage />)
+    await screen.findByText(/no lists yet/i)
+    await userEvent.click(screen.getByRole('button', { name: /export lists/i }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('db down')
   })
 
   it('pages through lists', async () => {

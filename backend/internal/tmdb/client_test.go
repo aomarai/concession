@@ -244,3 +244,59 @@ func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { retu
 type errReader struct{}
 
 func (errReader) Read([]byte) (int, error) { return 0, errors.New("read failed") }
+
+func TestGetPopularAndRecommendations(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/movie/popular":
+			if got := r.URL.Query().Get("page"); got != "1" {
+				t.Errorf("movie popular page = %q, want 1 (page < 1 clamps)", got)
+			}
+			_, _ = w.Write([]byte(`{"page":1,"results":[{"id":603,"title":"The Matrix"}]}`))
+		case "/tv/popular":
+			if got := r.URL.Query().Get("page"); got != "2" {
+				t.Errorf("tv popular page = %q, want 2", got)
+			}
+			_, _ = w.Write([]byte(`{"page":2,"results":[{"id":1396,"name":"Breaking Bad"}]}`))
+		case "/movie/603/recommendations":
+			_, _ = w.Write([]byte(`{"page":1,"results":[{"id":497,"title":"Sicario"}]}`))
+		case "/tv/1396/recommendations":
+			w.WriteHeader(http.StatusNotFound)
+		case "/movie/500/recommendations":
+			w.WriteHeader(http.StatusInternalServerError)
+		default:
+			t.Errorf("unexpected request %s", r.URL)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+	c := NewClient("tok", WithBaseURL(srv.URL))
+
+	mov, err := c.GetPopular(context.Background(), "movie", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(mov.Results) != 1 || mov.Results[0].MediaType != "movie" || mov.Results[0].Title != "The Matrix" {
+		t.Errorf("popular movies = %+v", mov.Results)
+	}
+	tv, err := c.GetPopular(context.Background(), "tv", 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tv.Results) != 1 || tv.Results[0].MediaType != "tv" || tv.Results[0].Name != "Breaking Bad" {
+		t.Errorf("popular shows = %+v", tv.Results)
+	}
+	rec, err := c.GetRecommendations(context.Background(), "movie", 603, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rec.Results) != 1 || rec.Results[0].MediaType != "movie" {
+		t.Errorf("recommendations = %+v", rec.Results)
+	}
+	if _, err := c.GetRecommendations(context.Background(), "tv", 1396, 1); !errors.Is(err, ErrNotFound) {
+		t.Errorf("recommendations 404 = %v, want ErrNotFound", err)
+	}
+	if _, err := c.GetRecommendations(context.Background(), "movie", 500, 1); err == nil {
+		t.Error("recommendations 500 = nil, want error")
+	}
+}

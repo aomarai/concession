@@ -4,7 +4,7 @@ import { Route, Routes } from 'react-router-dom'
 import TitlePage from './TitlePage'
 import { ApiError } from '../api/client'
 import * as api from '../api/endpoints'
-import type { Movie, Review, ReviewPage, Show, TitleKind } from '../api/types'
+import type { Movie, Review, ReviewPage, SearchResult, SearchResponse, Show, TitleKind } from '../api/types'
 import { renderWithProviders } from '../test/utils'
 
 vi.mock('../api/endpoints')
@@ -34,12 +34,70 @@ function renderTitle(kind: TitleKind = 'movies') {
   )
 }
 
+const emptySearch: SearchResponse = { page: 1, total_pages: 1, total_results: 0, results: [] }
+
 beforeEach(() => {
   vi.mocked(api.getMe).mockResolvedValue(me)
   vi.mocked(api.getMovie).mockResolvedValue(movie)
   vi.mocked(api.getShow).mockResolvedValue(show)
   vi.mocked(api.listReviews).mockResolvedValue(page([]))
   vi.mocked(api.getProgress).mockResolvedValue(null)
+  vi.mocked(api.getRecommendations).mockResolvedValue(emptySearch)
+  vi.mocked(api.getProgressNextEpisode).mockResolvedValue(null)
+})
+
+describe('TitlePage discovery', () => {
+  const recs = (results: SearchResult[]): SearchResponse => ({ page: 1, total_pages: 1, total_results: results.length, results })
+
+  it('shows recommendations as a poster row', async () => {
+    vi.mocked(api.getRecommendations).mockResolvedValue(recs([
+      { id: 497, media_type: 'movie', title: 'The Green Mile', overview: '', poster_path: '/g.jpg' },
+      { id: 95, media_type: 'tv', name: 'Lost', overview: '', poster_path: '' },
+      { id: 999, media_type: 'movie', overview: '', poster_path: '' },
+    ]))
+    renderTitle()
+    expect(await screen.findByRole('heading', { name: 'More like this' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'The Green Mile' })).toHaveAttribute('href', '/movies/497')
+    expect(screen.getByRole('link', { name: 'Lost' })).toHaveAttribute('href', '/shows/95')
+    // A result with no title at all still links to its page.
+    const section = screen.getByRole('heading', { name: 'More like this' }).closest('section')!
+    expect(within(section).getAllByRole('link')).toHaveLength(3)
+    expect(api.getRecommendations).toHaveBeenCalledWith('movies', 603)
+  })
+
+  it('hides recommendations when there are none', async () => {
+    vi.mocked(api.getRecommendations).mockResolvedValue(recs([]))
+    renderTitle('shows')
+    await waitFor(() => expect(api.getRecommendations).toHaveBeenCalled())
+    expect(screen.queryByRole('heading', { name: 'More like this' })).not.toBeInTheDocument()
+  })
+
+  it('shows the next episode of a tracked show', async () => {
+    vi.mocked(api.getProgressNextEpisode).mockResolvedValue({
+      season_number: 3, episode_number: 4, title: 'Face Off', air_date: '2006-10-15T00:00:00Z',
+    })
+    renderTitle('shows')
+    expect(await screen.findByText(/Next up: S03E04 · Face Off · 2006/)).toBeInTheDocument()
+    expect(api.getProgressNextEpisode).toHaveBeenCalledWith('shows', 1396)
+  })
+
+  it('omits the air date when the episode has none', async () => {
+    vi.mocked(api.getProgressNextEpisode).mockResolvedValue({ season_number: 1, episode_number: 2, title: "Cat's in the Bag" })
+    renderTitle('shows')
+    expect(await screen.findByText("Next up: S01E02 · Cat's in the Bag")).toBeInTheDocument()
+  })
+
+  it('hides the next-episode line when nothing is beyond it', async () => {
+    renderTitle('shows')
+    await waitFor(() => expect(api.getProgressNextEpisode).toHaveBeenCalled())
+    expect(screen.queryByText(/Next up/i)).not.toBeInTheDocument()
+  })
+
+  it('does not look up a next episode on movie pages', async () => {
+    renderTitle()
+    await screen.findByRole('heading', { name: /The Matrix/ })
+    expect(api.getProgressNextEpisode).not.toHaveBeenCalled()
+  })
 })
 
 describe('TitlePage details', () => {

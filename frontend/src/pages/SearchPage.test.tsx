@@ -22,8 +22,11 @@ const results: SearchResponse = {
   ],
 }
 
+const emptySearch: SearchResponse = { page: 1, total_pages: 1, total_results: 0, results: [] }
+
 beforeEach(() => {
   vi.mocked(api.listWatchlists).mockResolvedValue(watchlistPage(lists))
+  vi.mocked(api.getPopular).mockResolvedValue(emptySearch)
 })
 
 async function doSearch(q = 'matrix') {
@@ -135,6 +138,30 @@ describe('SearchPage', () => {
     renderWithProviders(<SearchPage />)
     await doSearch()
     expect(await screen.findByText(/no movie list/i)).toBeInTheDocument()
+  })
+
+  it('browses popular movies and shows before searching', async () => {
+    vi.mocked(api.getPopular).mockImplementation((kind) =>
+      Promise.resolve({
+        page: 1, total_pages: 1, total_results: 1,
+        results: [{
+          id: kind === 'movie' ? 603 : 1396,
+          media_type: kind === 'movie' ? 'movie' : 'tv',
+          title: kind === 'movie' ? 'The Matrix' : undefined,
+          name: kind === 'movie' ? undefined : 'Breaking Bad',
+          overview: 'o', poster_path: '',
+          release_date: kind === 'movie' ? '1999-03-31' : undefined,
+          first_air_date: kind === 'movie' ? undefined : '2008-01-20',
+        }],
+      }),
+    )
+    renderWithProviders(<SearchPage />)
+    expect(await screen.findByRole('heading', { name: 'Popular movies' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Popular shows' })).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: 'The Matrix' })).toHaveAttribute('href', '/movies/603')
+    expect(await screen.findByRole('link', { name: 'Breaking Bad' })).toHaveAttribute('href', '/shows/1396')
+    expect(api.getPopular).toHaveBeenCalledWith('movie')
+    expect(api.getPopular).toHaveBeenCalledWith('show')
   })
 
   it('links results to their title pages', async () => {

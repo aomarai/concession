@@ -149,6 +149,13 @@ export interface ProgressInput {
   last_episode_num?: number
 }
 
+export interface NextEpisode {
+  season_number: number
+  episode_number: number
+  title: string
+  air_date?: string
+}
+
 export interface Person {
   id: string
   display_name: string
@@ -229,4 +236,28 @@ export interface ProgressPage {
   page: number
   per_page: number
   total: number
+}
+
+// Watchlist export payload (format version 1) and the per-list import result.
+export interface ExportItem {
+  tmdb_id: number
+  notes: string
+}
+
+export interface ExportList {
+  title: string
+  description: string
+  type: ListType
+  items: ExportItem[]
+}
+
+export interface WatchlistExport {
+  version: number
+  watchlists: ExportList[]
+}
+
+export interface ImportResult {
+  title: string
+  items: number
+  skipped: number
 }
