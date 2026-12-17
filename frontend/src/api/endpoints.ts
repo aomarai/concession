@@ -12,6 +12,12 @@ export const login = (identifier: string, password: string) =>
   request<User>('/auth/login', { method: 'POST', body: { identifier, password } })
 export const register = (body: { email: string; username: string; display_name: string; password: string }) =>
   request<User>('/auth/register', { method: 'POST', body })
+// Password reset: ask for a link (the answer never says whether the account
+// exists), then trade the link's token for a new password.
+export const requestPasswordReset = (email: string) =>
+  request<{ message: string }>('/auth/password-reset', { method: 'POST', body: { email } })
+export const resetPassword = (token: string, password: string) =>
+  request<{ message: string }>('/auth/password-reset/confirm', { method: 'POST', body: { token, password } })
 // Set a password, or change the existing one by supplying the current one.
 export const setPassword = (body: { current_password?: string; new_password: string }) =>
   request<void>('/me/password', { method: 'POST', body })

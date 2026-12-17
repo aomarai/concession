@@ -297,12 +297,18 @@ func TestMailConfigValidation(t *testing.T) {
 		{"complete config", map[string]string{
 			"MAIL_SMTP_HOST": "smtp.example.com",
 			"MAIL_FROM":      "no-reply@example.com",
+			"APP_BASE_URL":   "https://watch.example.com",
 		}, ""},
 		{"uppercase mode", map[string]string{
 			"MAIL_SMTP_HOST": "smtp.example.com",
 			"MAIL_FROM":      "no-reply@example.com",
 			"MAIL_SMTP_MODE": "IMPLICIT",
+			"APP_BASE_URL":   "https://watch.example.com",
 		}, ""},
+		{"mailer without app url", map[string]string{
+			"MAIL_SMTP_HOST": "smtp.example.com",
+			"MAIL_FROM":      "no-reply@example.com",
+		}, "APP_BASE_URL"},
 		{"missing sender", map[string]string{
 			"MAIL_SMTP_HOST": "smtp.example.com",
 		}, "MAIL_FROM"},

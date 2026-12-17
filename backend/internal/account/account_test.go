@@ -18,7 +18,7 @@ func newService(t *testing.T) (*Service, *gorm.DB) {
 	t.Helper()
 	db := testutil.NewDB(t, &domain.User{}, &domain.OAuthAccount{}, &domain.Movie{}, &domain.Show{}, &domain.Genre{},
 		&domain.Review{}, &domain.Watchlist{}, &domain.WatchlistItem{}, &domain.Collaborator{},
-		&domain.UserWatchProgress{}, &domain.Session{}, &domain.Notification{}, &domain.Friendship{})
+		&domain.UserWatchProgress{}, &domain.Session{}, &domain.Notification{}, &domain.Friendship{}, &domain.EmailToken{})
 	return NewService(db), db
 }
 

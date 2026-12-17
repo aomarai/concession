@@ -9,6 +9,7 @@ import (
 
 	"github.com/aomarai/concession/internal/account"
 	"github.com/aomarai/concession/internal/domain"
+	"github.com/aomarai/concession/internal/mail"
 	"github.com/aomarai/concession/internal/svcerr"
 	"github.com/aomarai/concession/internal/watchlist"
 	"github.com/google/uuid"
@@ -165,6 +166,65 @@ func (s *UserAuthService) SetPassword(ctx context.Context, userID uuid.UUID, cur
 	}
 	user.PasswordHash = hash
 	return nil
+}
+
+// BeginPasswordReset looks up the account by e-mail address and, when it
+// exists and no reset link is still valid for it, creates a fresh single-use
+// token (mail.ResetTTL). user is nil when no account matches; rawToken is
+// empty when the request was suppressed because a link is still active. The
+// caller answers both cases identically, so the endpoint cannot enumerate
+// accounts or mailbox state.
+func (s *UserAuthService) BeginPasswordReset(ctx context.Context, email string) (*domain.User, string, error) {
+	id := strings.ToLower(strings.TrimSpace(email))
+	var user domain.User
+	err := s.DB.WithContext(ctx).Where("email = ?", id).First(&user).Error
+	switch {
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		return nil, "", nil
+	case err != nil:
+		return nil, "", err
+	}
+	active, err := HasActiveEmailToken(ctx, s.DB, user.ID, domain.EmailTokenReset)
+	if err != nil {
+		return nil, "", err
+	}
+	if active {
+		return &user, "", nil
+	}
+	raw, err := CreateEmailToken(ctx, s.DB, user.ID, domain.EmailTokenReset, mail.ResetTTL)
+	if err != nil {
+		return nil, "", err
+	}
+	return &user, raw, nil
+}
+
+// CompletePasswordReset consumes the reset token and sets the new password
+// under the registration policy, revoking every session of the account, in
+// one transaction: the new password means whatever was signed in before —
+// possibly with a stolen cookie — has to sign in again. The policy is
+// checked first, so a weak password does not burn the token. An unknown,
+// used, expired or foreign-kind token is ErrInvalidToken and changes
+// nothing.
+func (s *UserAuthService) CompletePasswordReset(ctx context.Context, rawToken, next string) error {
+	hash, err := HashPassword(next)
+	if err != nil {
+		return err
+	}
+	return s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		token, err := consumeEmailToken(tx, rawToken, domain.EmailTokenReset)
+		if err != nil {
+			return err
+		}
+		res := tx.Model(&domain.User{}).Where("id = ?", token.UserID).Update("password_hash", hash)
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			// The account went away between issuing and using the token.
+			return ErrInvalidToken
+		}
+		return RevokeUserSessions(ctx, tx, token.UserID)
+	})
 }
 
 func (s *UserAuthService) FindOrCreateGoogleUser(ctx context.Context, info GoogleUserInfo) (*domain.User, error) {

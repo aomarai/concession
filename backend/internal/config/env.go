@@ -124,6 +124,9 @@ func (c *Config) Validate() error {
 		if err != nil || from.Address != c.MailFrom {
 			return fmt.Errorf("MAIL_FROM %q must be a bare e-mail address", c.MailFrom)
 		}
+		if c.AppBaseURL == "" {
+			return errors.New("APP_BASE_URL is required when MAIL_SMTP_HOST is set: e-mail links are built from it")
+		}
 	}
 	if c.AppBaseURL != "" {
 		u, err := url.Parse(c.AppBaseURL)

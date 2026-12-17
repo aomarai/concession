@@ -19,6 +19,7 @@ import (
 	"github.com/aomarai/concession/internal/friends"
 	"github.com/aomarai/concession/internal/handlers"
 	"github.com/aomarai/concession/internal/logging"
+	"github.com/aomarai/concession/internal/mail"
 	"github.com/aomarai/concession/internal/notifications"
 	"github.com/aomarai/concession/internal/progress"
 	"github.com/aomarai/concession/internal/ratelimit"
@@ -127,6 +128,8 @@ func setupRouter(db *gorm.DB, cfg *config.Config, h apiHandlers, logger *slog.Lo
 	apiV1.GET("/auth/google/callback", signIn, h.Auth.HandleGoogleCallback)
 	apiV1.POST("/auth/login", signIn, h.Auth.HandleLogin)
 	apiV1.POST("/auth/register", signIn, h.Auth.HandleRegister)
+	apiV1.POST("/auth/password-reset", signIn, h.Auth.HandlePasswordReset)
+	apiV1.POST("/auth/password-reset/confirm", signIn, h.Auth.HandlePasswordResetConfirm)
 	apiV1.POST("/auth/logout", signIn, h.Auth.HandleLogout)
 
 	// Authenticated routes: a per-IP budget charged before the session lookup
@@ -172,6 +175,7 @@ func migrate(db *gorm.DB) error {
 		&domain.Collaborator{},
 		&domain.UserWatchProgress{},
 		&domain.Session{},
+		&domain.EmailToken{},
 		&domain.Notification{},
 		&domain.Friendship{},
 	)
@@ -245,6 +249,14 @@ func run(ctx context.Context, ready func(net.Addr)) error {
 	defer closeDB(db)
 
 	authHandler := handlers.NewAuthHandler(db, cfg)
+	authHandler.Mailer = mail.New(mail.SMTPConfig{
+		Host:     cfg.MailSMTPHost,
+		Port:     cfg.MailSMTPPort,
+		Username: cfg.MailSMTPUsername,
+		Password: cfg.MailSMTPPassword,
+		Mode:     cfg.MailSMTPMode,
+		From:     cfg.MailFrom,
+	})
 	userHandler := handlers.NewUserHandler(db, cfg)
 	if cfg.TMDBReadAccessToken == "" {
 		logger.Warn("TMDB_READ_ACCESS_TOKEN is not set; catalog endpoints will fail")

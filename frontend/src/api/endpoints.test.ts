@@ -21,6 +21,12 @@ describe('endpoints', () => {
       ['/auth/register', { method: 'POST', body: { email: 'ada@example.com', username: 'ada', display_name: 'Ada', password: 'correct horse' } }],
     ],
     ['set password', () => api.setPassword({ new_password: 'correct horse' }), ['/me/password', { method: 'POST', body: { new_password: 'correct horse' } }]],
+    [
+      'request password reset',
+      () => api.requestPasswordReset('ada@example.com'),
+      ['/auth/password-reset', { method: 'POST', body: { email: 'ada@example.com' } }],
+    ],
+    ['reset password', () => api.resetPassword('tok', 'correct horse'), ['/auth/password-reset/confirm', { method: 'POST', body: { token: 'tok', password: 'correct horse' } }]],
     ['search', () => api.search('the matrix & co', 2), ['/search?q=the%20matrix%20%26%20co&page=2']],
     ['lists', () => api.listWatchlists(), ['/watchlists?page=1']],
     ['lists page', () => api.listWatchlists(3, 100), ['/watchlists?page=3&per_page=100']],

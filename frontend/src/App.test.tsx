@@ -70,6 +70,20 @@ describe('App auth gate', () => {
     expect(await screen.findByText(/page not found/i)).toBeInTheDocument()
   })
 
+  it('shows the reset page to a signed-out visitor', async () => {
+    vi.mocked(api.getMe).mockRejectedValue(new ApiError(401, 'unauthorized', 'no'))
+    renderWithProviders(<App />, { route: '/reset?token=tok' })
+    expect(await screen.findByRole('heading', { name: /reset your password/i })).toBeInTheDocument()
+    expect(screen.getByLabelText(/^new password/i)).toBeInTheDocument()
+  })
+
+  it('shows the reset page to a signed-in visitor too', async () => {
+    vi.mocked(api.getMe).mockResolvedValue(me)
+    renderWithProviders(<App />, { route: '/reset' })
+    expect(await screen.findByRole('heading', { name: /reset your password/i })).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent(/needs the link from your reset e-mail/i)
+  })
+
   it('has an invites page', async () => {
     vi.mocked(api.getMe).mockResolvedValue(me)
     vi.mocked(api.listInvites).mockResolvedValue({ invites: [] })

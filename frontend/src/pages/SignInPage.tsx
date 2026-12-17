@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { login, register } from '../api/endpoints'
+import { login, register, requestPasswordReset } from '../api/endpoints'
 import Alert from '../components/Alert'
 import Brand from '../components/Brand'
 import Button, { buttonClass } from '../components/Button'
@@ -8,7 +8,7 @@ import Poster from '../components/Poster'
 import { errorMessage } from '../lib/format'
 import { usePop } from '../lib/spring'
 
-type Mode = 'signin' | 'register'
+type Mode = 'signin' | 'register' | 'forgot'
 
 // The signed-out screen: sign in with a password, create an account, or go
 // through Google. A successful sign-in sets the session cookie, so the only
@@ -29,9 +29,16 @@ export default function SignInPage() {
       : register({ email: email.trim(), username: username.trim(), display_name: displayName.trim(), password }),
     onSuccess: () => qc.resetQueries(),
   })
+  const reset = useMutation({ mutationFn: () => requestPasswordReset(email.trim()) })
   const switching = () => {
     setMode(mode === 'signin' ? 'register' : 'signin')
     signIn.reset()
+    reset.reset()
+  }
+  const goForgot = () => {
+    setMode('forgot')
+    signIn.reset()
+    reset.reset()
   }
 
   return (
@@ -41,11 +48,18 @@ export default function SignInPage() {
         <h1 className="t-display-xl page-title">Movie night, sorted.</h1>
         <p className="t-body m-0 text-[18px] leading-7">Movie and TV watchlists to share with friends: plan what to watch, track where you are, and rate it after.</p>
 
+        {mode === 'forgot' && reset.data ? (
+          <div className="flex w-full flex-col items-start gap-4">
+            <p role="status" className="t-body m-0">{reset.data.message}</p>
+            <Button variant="quiet" onClick={switching}>Back to sign in</Button>
+          </div>
+        ) : (
         <form
           className="flex w-full flex-col gap-4"
           onSubmit={(e) => {
             e.preventDefault()
-            signIn.mutate()
+            if (mode === 'forgot') reset.mutate()
+            else signIn.mutate()
           }}
         >
           {mode === 'signin' && (
@@ -77,27 +91,50 @@ export default function SignInPage() {
               </label>
             </>
           )}
-          <label className="cn-field">
-            Password
-            <input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
-              className="cn-input"
-            />
-            {mode === 'register' && <span className="t-body-s text-ink-muted">At least 12 characters.</span>}
-          </label>
+          {mode === 'forgot' && (
+            <label className="cn-field">
+              E-mail
+              <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoCapitalize="none" autoComplete="email" className="cn-input" />
+            </label>
+          )}
+          {mode !== 'forgot' && (
+            <label className="cn-field">
+              Password
+              <input
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
+                className="cn-input"
+              />
+              {mode === 'register' && <span className="t-body-s text-ink-muted">At least 12 characters.</span>}
+            </label>
+          )}
           {signIn.isError && <Alert message={errorMessage(signIn.error)} />}
+          {reset.isError && <Alert message={errorMessage(reset.error)} />}
           <div className="flex flex-wrap items-center gap-2">
-            <Button type="submit" disabled={signIn.isPending}>
-              {mode === 'signin' ? 'Sign in' : 'Create account'}
-            </Button>
-            <Button variant="quiet" onClick={switching}>
-              {mode === 'signin' ? 'Create an account' : 'I already have an account'}
-            </Button>
+            {mode === 'forgot' ? (
+              <Button type="submit" disabled={reset.isPending}>Send reset link</Button>
+            ) : (
+              <Button type="submit" disabled={signIn.isPending}>
+                {mode === 'signin' ? 'Sign in' : 'Create account'}
+              </Button>
+            )}
+            {mode === 'signin' && (
+              <>
+                <Button variant="quiet" onClick={switching}>Create an account</Button>
+                <Button variant="quiet" onClick={goForgot}>Forgot your password?</Button>
+              </>
+            )}
+            {mode === 'register' && (
+              <Button variant="quiet" onClick={switching}>I already have an account</Button>
+            )}
+            {mode === 'forgot' && (
+              <Button variant="quiet" onClick={switching}>Back to sign in</Button>
+            )}
           </div>
         </form>
+        )}
 
         <p className="t-body-s m-0 text-ink-muted">Or</p>
         <a {...pop} href="/api/v1/auth/google/login" className={buttonClass('secondary')}>Sign in with Google</a>

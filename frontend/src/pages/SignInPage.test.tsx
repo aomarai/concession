@@ -68,4 +68,29 @@ describe('SignInPage', () => {
     await userEvent.click(screen.getByRole('button', { name: 'I already have an account' }))
     expect(screen.getByLabelText(/e-mail or username/i)).toBeInTheDocument()
   })
+
+  it('requests a password reset link and comes back', async () => {
+    vi.mocked(api.requestPasswordReset).mockResolvedValue({ message: 'If an account exists for that address, a reset link is on its way.' })
+    renderWithProviders(<SignInPage />)
+
+    await userEvent.click(screen.getByRole('button', { name: /forgot your password/i }))
+    await userEvent.type(screen.getByLabelText(/e-mail$/i), ' ada@example.com ')
+    await userEvent.click(screen.getByRole('button', { name: /send reset link/i }))
+
+    expect(api.requestPasswordReset).toHaveBeenCalledWith('ada@example.com')
+    expect(await screen.findByText(/reset link is on its way/i)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: /back to sign in/i }))
+    expect(screen.getByLabelText(/e-mail or username/i)).toBeInTheDocument()
+  })
+
+  it('shows the error from a failed reset request', async () => {
+    vi.mocked(api.requestPasswordReset).mockRejectedValue(new ApiError(503, 'service_unavailable', 'Password reset e-mail is not configured on this server'))
+    renderWithProviders(<SignInPage />)
+
+    await userEvent.click(screen.getByRole('button', { name: /forgot your password/i }))
+    await userEvent.type(screen.getByLabelText(/e-mail$/i), 'ada@example.com')
+    await userEvent.click(screen.getByRole('button', { name: /send reset link/i }))
+
+    expect(await screen.findByText(/not configured on this server/i)).toBeInTheDocument()
+  })
 })

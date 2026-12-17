@@ -8,6 +8,7 @@ import (
 	"github.com/aomarai/concession/internal/auth"
 	"github.com/aomarai/concession/internal/config"
 	"github.com/aomarai/concession/internal/logging"
+	"github.com/aomarai/concession/internal/mail"
 	"github.com/gin-gonic/gin"
 	"golang.org/x/oauth2"
 	"gorm.io/gorm"
@@ -17,6 +18,11 @@ type AuthHandler struct {
 	DB   *gorm.DB
 	cfg  *config.Config
 	user *auth.UserAuthService
+
+	// Mailer sends the transactional e-mail (password reset links). Nil when
+	// the mailer is disabled; the flows that need it say so instead of
+	// pretending to have sent something.
+	Mailer mail.Sender
 
 	// newState generates the OAuth CSRF state; overridable in tests.
 	newState func() (string, error)

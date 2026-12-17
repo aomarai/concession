@@ -71,6 +71,7 @@ func seedPurgeScenario(t *testing.T, db *gorm.DB) purgeScenario {
 		must(t, db.Create(&Review{UserID: u.ID, Rating: 7, ReviewableID: movies[0].ID, ReviewableType: ReviewableMovies}).Error)
 		must(t, db.Create(&UserWatchProgress{UserID: u.ID, ItemType: ItemTypeMovie, ItemID: movies[0].ID, Status: StatusWatching}).Error)
 		must(t, db.Create(&Session{UserID: u.ID, TokenHash: "h-" + u.DisplayName, ExpiresAt: time.Now().Add(time.Hour)}).Error)
+		must(t, db.Create(&EmailToken{UserID: u.ID, Kind: EmailTokenReset, TokenHash: "t-" + u.DisplayName, ExpiresAt: time.Now().Add(time.Hour)}).Error)
 		must(t, db.Create(&OAuthAccount{UserID: u.ID, Provider: "google", ProviderUserID: "g-" + u.DisplayName}).Error)
 	}
 	// a's review is soft-deleted, like any review removed through the normal flow.
@@ -109,6 +110,7 @@ func assertPurged(t *testing.T, db *gorm.DB, s purgeScenario) {
 	}{
 		{"user", &User{}, "id = ?", []any{a}},
 		{"sessions", &Session{}, "user_id = ?", []any{a}},
+		{"email tokens", &EmailToken{}, "user_id = ?", []any{a}},
 		{"oauth accounts", &OAuthAccount{}, "user_id = ?", []any{a}},
 		{"reviews (even soft-deleted)", &Review{}, "user_id = ?", []any{a}},
 		{"progress", &UserWatchProgress{}, "user_id = ?", []any{a}},
@@ -142,6 +144,9 @@ func assertPurged(t *testing.T, db *gorm.DB, s purgeScenario) {
 	}
 	if n := unscopedCount(t, db, &Session{}, "user_id = ?", b); n != 1 {
 		t.Errorf("b's session was removed")
+	}
+	if n := unscopedCount(t, db, &EmailToken{}, "user_id = ?", b); n != 1 {
+		t.Errorf("b's email token was removed")
 	}
 	if n := unscopedCount(t, db, &OAuthAccount{}, "user_id = ?", b); n != 1 {
 		t.Errorf("b's oauth account was removed")
@@ -198,7 +203,7 @@ func TestPurgeUserIsAllOrNothing(t *testing.T) {
 		{"query", "users"}, {"delete", "watchlist_items"}, {"delete", "collaborators"},
 		{"delete", "watchlists"}, {"update", "watchlist_items"}, {"delete", "reviews"},
 		{"delete", "user_watch_progresses"}, {"delete", "friendships"}, {"delete", "notifications"},
-		{"delete", "sessions"}, {"delete", "o_auth_accounts"}, {"delete", "users"},
+		{"delete", "sessions"}, {"delete", "email_tokens"}, {"delete", "o_auth_accounts"}, {"delete", "users"},
 	}
 	for _, step := range steps {
 		t.Run(step.op+"_"+step.table, func(t *testing.T) {
@@ -219,6 +224,7 @@ func TestPurgeUserIsAllOrNothing(t *testing.T) {
 				query string
 			}{
 				{"users", &User{}, "id = ?"}, {"sessions", &Session{}, "user_id = ?"},
+				{"email_tokens", &EmailToken{}, "user_id = ?"},
 				{"o_auth_accounts", &OAuthAccount{}, "user_id = ?"}, {"notifications", &Notification{}, "actor_id = ?"},
 				{"collaborators", &Collaborator{}, "user_id = ?"}, {"watchlists", &Watchlist{}, "owner_id = ?"},
 			}

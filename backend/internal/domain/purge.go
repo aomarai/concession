@@ -70,6 +70,7 @@ func PurgeUser(ctx context.Context, db *gorm.DB, userID uuid.UUID) error {
 				return hard().Where("user_id = ? OR actor_id = ?", userID, userID).Delete(&Notification{}).Error
 			}},
 			{"sessions", func() error { return hard().Where("user_id = ?", userID).Delete(&Session{}).Error }},
+			{"email tokens", func() error { return hard().Where("user_id = ?", userID).Delete(&EmailToken{}).Error }},
 			{"oauth accounts", func() error { return hard().Where("user_id = ?", userID).Delete(&OAuthAccount{}).Error }},
 			{"user", func() error { return hard().Where("id = ?", userID).Delete(&User{}).Error }},
 		}
