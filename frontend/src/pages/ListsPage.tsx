@@ -1,9 +1,10 @@
-import { useState, type FormEvent } from 'react'
+import { useState, type ChangeEvent, type FormEvent } from 'react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { createWatchlist, listWatchlists } from '../api/endpoints'
-import type { ListType } from '../api/types'
+import { createWatchlist, exportWatchlists, importWatchlists, listWatchlists } from '../api/endpoints'
+import type { ListType, WatchlistExport } from '../api/types'
 import Alert from '../components/Alert'
-import Button from '../components/Button'
+import Button, { buttonClass } from '../components/Button'
+import Icon from '../components/Icon'
 import ListCard from '../components/ListCard'
 import Pager from '../components/Pager'
 import { errorMessage } from '../lib/format'
@@ -24,9 +25,41 @@ export default function ListsPage() {
     },
   })
 
+  const [parseError, setParseError] = useState(false)
+  const exportBtn = useMutation({
+    mutationFn: () => exportWatchlists(),
+    onSuccess: (data) => {
+      const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }))
+      const anchor = document.createElement('a')
+      anchor.href = url
+      anchor.download = 'watchlists.json'
+      anchor.click()
+      URL.revokeObjectURL(url)
+    },
+  })
+  const importBtn = useMutation({
+    mutationFn: (body: WatchlistExport) => importWatchlists(body),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['watchlists'] }),
+  })
+
   function submit(e: FormEvent) {
     e.preventDefault()
     create.mutate({ title: title.trim(), type })
+  }
+
+  async function pickFile(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    setParseError(false)
+    if (!file) return
+    let body: WatchlistExport
+    try {
+      body = JSON.parse(await file.text())
+    } catch {
+      setParseError(true)
+      return
+    }
+    importBtn.mutate(body)
   }
 
   return (
@@ -48,6 +81,18 @@ export default function ListsPage() {
         <Button type="submit" icon="plus" disabled={create.isPending}>Create list</Button>
       </form>
       {create.isError && <Alert message={errorMessage(create.error)} />}
+
+      <div className="flex flex-wrap items-center gap-3">
+        <Button variant="secondary" disabled={exportBtn.isPending} onClick={() => exportBtn.mutate()}>Export lists</Button>
+        <label className={buttonClass('secondary', 'm', 'cursor-pointer')}>
+          Import lists
+          <input type="file" accept=".json,application/json" className="sr-only" aria-label="Import lists from a JSON file" onChange={pickFile} />
+        </label>
+      </div>
+      {exportBtn.isError && <Alert message={errorMessage(exportBtn.error)} />}
+      {importBtn.isError && <Alert message={errorMessage(importBtn.error)} />}
+      {parseError && <Alert message="That file could not be read as a JSON export." />}
+      {importBtn.isSuccess && <p className="cn-success"><Icon name="check" />Lists imported.</p>}
 
       {lists.isError && <Alert message={errorMessage(lists.error)} />}
       {lists.data?.watchlists.length === 0 && <p className="t-body m-0 text-ink-muted">No lists yet. Create one above.</p>}

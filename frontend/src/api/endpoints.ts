@@ -1,5 +1,5 @@
 import { ApiError, request } from './client'
-import type { FriendEntry, FriendPage, FriendRequests, Invite, NotificationPage, ListType, MemberRole, Members, Movie, Privacy, Progress, ProgressInput, ProgressPage, Review, ReviewInput, ReviewPage, SearchResponse, Show, TitleKind, User, WatchStatus, WatchlistDetail, WatchlistItem, WatchlistPage, WatchlistSummary } from './types'
+import type { FriendEntry, FriendPage, FriendRequests, ImportResult, Invite, NextEpisode, NotificationPage, ListType, MemberRole, Members, Movie, Privacy, Progress, ProgressInput, ProgressPage, Review, ReviewInput, ReviewPage, SearchResponse, Show, TitleKind, User, WatchStatus, WatchlistDetail, WatchlistExport, WatchlistItem, WatchlistPage, WatchlistSummary } from './types'
 
 export const getMe = () => request<User>('/me')
 export const updateMe = (body: { display_name?: string; username?: string }) =>
@@ -30,12 +30,23 @@ export const setPassword = (body: { current_password?: string; new_password: str
 export const search = (q: string, page = 1) =>
   request<SearchResponse>(`/search?q=${encodeURIComponent(q)}&page=${page}`)
 
+// TMDB discovery: popular lists and per-title recommendations share the search shape.
+export const getPopular = (kind: 'movie' | 'show') =>
+  request<SearchResponse>(`/popular?kind=${kind}`)
+export const getRecommendations = (kind: TitleKind, tmdbId: number) =>
+  request<SearchResponse>(`/${kind}/${tmdbId}/recommendations`)
+
 export const listWatchlists = (page = 1, perPage?: number) =>
   request<WatchlistPage>(`/watchlists?page=${page}${perPage ? `&per_page=${perPage}` : ''}`)
 export const getWatchlist = (id: string) => request<WatchlistDetail>(`/watchlists/${id}`)
 export const createWatchlist = (body: { title: string; description?: string; privacy?: Privacy; type: ListType }) =>
   request<WatchlistSummary>('/watchlists', { method: 'POST', body })
 export const deleteWatchlist = (id: string) => request<void>(`/watchlists/${id}`, { method: 'DELETE' })
+
+// Round-trip export/import of all of the caller's own lists.
+export const exportWatchlists = () => request<WatchlistExport>('/watchlists/export')
+export const importWatchlists = (body: WatchlistExport) =>
+  request<{ watchlists: ImportResult[] }>('/watchlists/import', { method: 'POST', body })
 
 export const addItem = (listId: string, tmdbId: number) =>
   request<WatchlistItem>(`/watchlists/${listId}/items`, { method: 'POST', body: { tmdb_id: tmdbId } })
@@ -73,6 +84,18 @@ export const setProgress = (kind: TitleKind, tmdbId: number, body: ProgressInput
   request<Progress>(`/me/progress/${kind}/${tmdbId}`, { method: 'PUT', body })
 export const clearProgress = (kind: TitleKind, tmdbId: number) =>
   request<void>(`/me/progress/${kind}/${tmdbId}`, { method: 'DELETE' })
+
+// The first stored episode beyond the last watched one. A title nobody tracks
+// is "not found" to the API; for the UI it is simply no next episode.
+export async function getProgressNextEpisode(kind: TitleKind, tmdbId: number): Promise<NextEpisode | null> {
+  try {
+    const res = await request<{ next_episode: NextEpisode | null }>(`/me/progress/${kind}/${tmdbId}/next-episode`)
+    return res.next_episode
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 404) return null
+    throw err
+  }
+}
 
 export const listMembers = (listId: string) => request<Members>(`/watchlists/${listId}/collaborators`)
 export const inviteMember = (listId: string, user: string, role: MemberRole) =>

@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { addItem, listWatchlists, search } from '../api/endpoints'
+import { addItem, getPopular, listWatchlists, search } from '../api/endpoints'
 import type { ListType, SearchResult, WatchlistSummary } from '../api/types'
 import Alert from '../components/Alert'
 import Button from '../components/Button'
@@ -36,6 +36,41 @@ function AddToList({ result, lists }: { result: SearchResult; lists: WatchlistSu
   )
 }
 
+// The result grid shared by search hits and the popular browsing sections.
+function ResultCards({ results, lists }: { results: SearchResult[]; lists: WatchlistSummary[] }) {
+  return (
+    <ul className="cn-ticket-grid">
+      {results.map((r, i) => {
+        const name = r.title ?? r.name ?? ''
+        return (
+          <TicketCard
+            key={`${r.media_type}-${r.id}`} index={i} name={name} posterPath={r.poster_path}
+            title={<Link to={`/${r.media_type === 'tv' ? 'shows' : 'movies'}/${r.id}`} className="link">{name}</Link>}
+            meta={<>
+              {year(r.release_date ?? r.first_air_date) && <Fact icon="calendar">{year(r.release_date ?? r.first_air_date)}</Fact>}
+              {r.media_type === 'tv' ? <Fact icon="tv">TV show</Fact> : <Fact icon="film">Movie</Fact>}
+            </>}
+            actions={<AddToList result={r} lists={lists} />}
+          >
+            {r.overview && <p className="t-body-s m-0 line-clamp-3">{r.overview}</p>}
+          </TicketCard>
+        )
+      })}
+    </ul>
+  )
+}
+
+// TMDB popular titles; shown on the search page before the first search.
+function PopularSection({ kind, lists }: { kind: 'movie' | 'show'; lists: WatchlistSummary[] }) {
+  const popular = useQuery({ queryKey: ['popular', kind], queryFn: () => getPopular(kind) })
+  return (
+    <div className="flex flex-col gap-4">
+      <h2 className="t-display-m m-0">{kind === 'movie' ? 'Popular movies' : 'Popular shows'}</h2>
+      <ResultCards results={popular.data?.results ?? []} lists={lists} />
+    </div>
+  )
+}
+
 export default function SearchPage() {
   const [input, setInput] = useState('')
   const [query, setQuery] = useState('')
@@ -63,27 +98,19 @@ export default function SearchPage() {
         <Button type="submit" variant="dark">Search</Button>
       </form>
 
-      {results.isError && <Alert message={errorMessage(results.error)} />}
-      {data && data.results.length === 0 && <p className="t-body m-0 text-ink-muted">No results. Try another title.</p>}
-      <ul className="cn-ticket-grid">
-        {data?.results.map((r, i) => {
-          const name = r.title ?? r.name ?? ''
-          return (
-            <TicketCard
-              key={`${r.media_type}-${r.id}`} index={i} name={name} posterPath={r.poster_path}
-              title={<Link to={`/${r.media_type === 'tv' ? 'shows' : 'movies'}/${r.id}`} className="link">{name}</Link>}
-              meta={<>
-                {year(r.release_date ?? r.first_air_date) && <Fact icon="calendar">{year(r.release_date ?? r.first_air_date)}</Fact>}
-                {r.media_type === 'tv' ? <Fact icon="tv">TV show</Fact> : <Fact icon="film">Movie</Fact>}
-              </>}
-              actions={<AddToList result={r} lists={lists.data?.watchlists ?? []} />}
-            >
-              {r.overview && <p className="t-body-s m-0 line-clamp-3">{r.overview}</p>}
-            </TicketCard>
-          )
-        })}
-      </ul>
-      {data && <Pager page={page} total={data.total_pages} perPage={1} onChange={setPage} />}
+      {query === '' ? (
+        <div className="flex flex-col gap-10">
+          <PopularSection kind="movie" lists={lists.data?.watchlists ?? []} />
+          <PopularSection kind="show" lists={lists.data?.watchlists ?? []} />
+        </div>
+      ) : (
+        <>
+          {results.isError && <Alert message={errorMessage(results.error)} />}
+          {data && data.results.length === 0 && <p className="t-body m-0 text-ink-muted">No results. Try another title.</p>}
+          <ResultCards results={data?.results ?? []} lists={lists.data?.watchlists ?? []} />
+          {data && <Pager page={page} total={data.total_pages} perPage={1} onChange={setPage} />}
+        </>
+      )}
     </section>
   )
 }

@@ -1,8 +1,8 @@
 import { useState, type FormEvent } from 'react'
-import { useParams } from 'react-router-dom'
+import { Link, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  clearProgress, createReview, deleteReview, getMe, getMovie, getProgress, getShow, listReviews, setProgress, updateReview,
+  clearProgress, createReview, deleteReview, getMe, getMovie, getProgress, getProgressNextEpisode, getRecommendations, getShow, listReviews, setProgress, updateReview,
 } from '../api/endpoints'
 import type { Progress, Review, ReviewInput, TitleKind, WatchStatus } from '../api/types'
 import Alert from '../components/Alert'
@@ -246,6 +246,44 @@ function Reviews({ kind, tmdbId }: { kind: TitleKind; tmdbId: number }) {
   )
 }
 
+// TMDB recommendations for this title, as a compact row of posters.
+function Recommendations({ kind, tmdbId }: { kind: TitleKind; tmdbId: number }) {
+  const recs = useQuery({ queryKey: ['recommendations', kind, tmdbId], queryFn: () => getRecommendations(kind, tmdbId) })
+  const results = recs.data?.results ?? []
+  if (results.length === 0) return null
+  return (
+    <section className="flex flex-col gap-4">
+      <h2 className="t-display-m m-0">More like this</h2>
+      <ul className="m-0 flex list-none flex-wrap gap-4 p-0">
+        {results.map((r) => {
+          const name = r.title ?? r.name ?? ''
+          return (
+            <li key={`${r.media_type}-${r.id}`} className="w-[7.5rem]">
+              <Link to={`/${r.media_type === 'tv' ? 'shows' : 'movies'}/${r.id}`} className="link flex flex-col gap-1">
+                <Poster path={r.poster_path} title={name} size="s" decorative />
+                <span className="t-body-s block line-clamp-2">{name}</span>
+              </Link>
+            </li>
+          )
+        })}
+      </ul>
+    </section>
+  )
+}
+
+// The next stored episode beyond the last watched one; only shows track episodes.
+function NextUp({ kind, tmdbId }: { kind: TitleKind; tmdbId: number }) {
+  const next = useQuery({ queryKey: ['next-episode', kind, tmdbId], queryFn: () => getProgressNextEpisode(kind, tmdbId) })
+  const e = next.data
+  if (!e) return null
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return (
+    <p className="t-body m-0 text-ink-muted">
+      Next up: S{pad(e.season_number)}E{pad(e.episode_number)} · {e.title}{e.air_date ? ` · ${year(e.air_date)}` : ''}
+    </p>
+  )
+}
+
 export default function TitlePage({ kind }: { kind: TitleKind }) {
   const tmdbId = Number(useParams().tmdbId)
   const title = useQuery({ queryKey: ['title', kind, tmdbId], queryFn: () => loadTitle(kind, tmdbId) })
@@ -275,6 +313,8 @@ export default function TitlePage({ kind }: { kind: TitleKind }) {
         </div>
       </div>
       <ProgressPanel kind={kind} tmdbId={tmdbId} />
+      {kind === 'shows' && <NextUp kind={kind} tmdbId={tmdbId} />}
+      <Recommendations kind={kind} tmdbId={tmdbId} />
       <Reviews kind={kind} tmdbId={tmdbId} />
     </article>
   )
