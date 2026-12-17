@@ -19,7 +19,8 @@ import (
 var ctx = context.Background()
 
 func models() []any {
-	return []any{&domain.Movie{}, &domain.Show{}, &domain.Genre{}, &domain.Review{}, &domain.UserWatchProgress{}}
+	return []any{&domain.Movie{}, &domain.Show{}, &domain.Genre{}, &domain.Review{}, &domain.UserWatchProgress{},
+		&domain.Season{}, &domain.Episode{}}
 }
 
 type fakeCatalog struct {
@@ -358,6 +359,97 @@ func TestListFailsReadingARowsPage(t *testing.T) {
 	s.Set(ctx, user, domain.ItemTypeMovie, 1, SetInput{Status: domain.StatusWatching})
 	testutil.FailAfter(t, s.DB, "query", "user_watch_progresses", 1) // the count succeeds, the page fails
 	if _, err := s.List(ctx, user, Filter{}, 0, 0); !errors.Is(err, testutil.ErrInjected) {
+		t.Errorf("got %v", err)
+	}
+}
+
+func TestNextEpisode(t *testing.T) {
+	s, _ := newSvc(t)
+	user, fresh := uuid.New(), uuid.New()
+	v, err := s.Set(ctx, user, domain.ItemTypeShow, 1396, SetInput{Status: domain.StatusWatching, Season: 1, Episode: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	season := domain.Season{ShowID: v.Show.ID, SeasonNumber: 1}
+	if err := s.DB.Create(&season).Error; err != nil {
+		t.Fatal(err)
+	}
+	air := time.Date(2008, 1, 20, 0, 0, 0, 0, time.UTC)
+	for _, ep := range []domain.Episode{
+		{SeasonID: season.ID, ShowID: v.Show.ID, Title: "Pilot", EpisodeNumber: 1, SeasonNumber: 1, AirDate: air},
+		{SeasonID: season.ID, ShowID: v.Show.ID, Title: "Cat's in the Bag", EpisodeNumber: 2, SeasonNumber: 1},
+		{SeasonID: season.ID, ShowID: v.Show.ID, Title: "And Bad", EpisodeNumber: 3, SeasonNumber: 1, AirDate: air},
+	} {
+		if err := s.DB.Create(&ep).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if _, err := s.NextEpisode(ctx, uuid.New(), 1396); !errors.Is(err, svcerr.ErrNotFound) {
+		t.Errorf("untracked = %v, want ErrNotFound", err)
+	}
+
+	next, err := s.NextEpisode(ctx, user, 1396)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if next == nil || next.SeasonNumber != 1 || next.EpisodeNumber != 3 || next.Title != "And Bad" ||
+		next.AirDate == nil || !next.AirDate.Equal(air) {
+		t.Fatalf("next = %+v", next)
+	}
+
+	// An episode in a later season counts even when the current one is not over.
+	season2 := domain.Season{ShowID: v.Show.ID, SeasonNumber: 2}
+	if err := s.DB.Create(&season2).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DB.Create(&domain.Episode{SeasonID: season2.ID, ShowID: v.Show.ID, Title: "Mayhem", EpisodeNumber: 1, SeasonNumber: 2}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Set(ctx, user, domain.ItemTypeShow, 1396, SetInput{Status: domain.StatusWatching, Season: 1, Episode: 3}); err != nil {
+		t.Fatal(err)
+	}
+	next, err = s.NextEpisode(ctx, user, 1396)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if next == nil || next.SeasonNumber != 2 || next.EpisodeNumber != 1 || next.Title != "Mayhem" || next.AirDate != nil {
+		t.Fatalf("next = %+v", next)
+	}
+
+	// Watched to the newest stored episode: nil, no error.
+	if err := s.DB.Create(&domain.Episode{SeasonID: season2.ID, ShowID: v.Show.ID, Title: "Finale", EpisodeNumber: 2, SeasonNumber: 2}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Set(ctx, user, domain.ItemTypeShow, 1396, SetInput{Status: domain.StatusWatching, Season: 2, Episode: 2}); err != nil {
+		t.Fatal(err)
+	}
+	next, err = s.NextEpisode(ctx, user, 1396)
+	if err != nil || next != nil {
+		t.Errorf("exhausted = %+v, %v", next, err)
+	}
+
+	// A tracked show that watched nothing starts at the first stored episode.
+	if _, err := s.Set(ctx, fresh, domain.ItemTypeShow, 1396, SetInput{Status: domain.StatusPlanToWatch}); err != nil {
+		t.Fatal(err)
+	}
+	next, err = s.NextEpisode(ctx, fresh, 1396)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if next == nil || next.SeasonNumber != 1 || next.EpisodeNumber != 1 || next.Title != "Pilot" || next.AirDate == nil {
+		t.Fatalf("fresh next = %+v", next)
+	}
+}
+
+func TestNextEpisodeQueryFailure(t *testing.T) {
+	s, _ := newSvc(t)
+	user := uuid.New()
+	if _, err := s.Set(ctx, user, domain.ItemTypeShow, 1396, SetInput{Status: domain.StatusWatching}); err != nil {
+		t.Fatal(err)
+	}
+	testutil.FailOn(t, s.DB, "query", "episodes")
+	if _, err := s.NextEpisode(ctx, user, 1396); !errors.Is(err, testutil.ErrInjected) {
 		t.Errorf("got %v", err)
 	}
 }

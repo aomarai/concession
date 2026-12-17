@@ -610,3 +610,175 @@ func (s *Service) Reorder(ctx context.Context, userID, id uuid.UUID, itemIDs []u
 	s.publish(events.ItemsReordered, id, userID, nil)
 	return nil
 }
+
+// ExportVersion is the version number of the import/export format.
+const ExportVersion = 1
+
+// maxImportItems caps one import, so a huge payload cannot fan out into
+// thousands of TMDB fetches.
+const maxImportItems = 1000
+
+// ExportItem is one title in an export or import payload. Positions are not
+// carried: an import appends items in payload order.
+type ExportItem struct {
+	TMDBID int64  `json:"tmdb_id"`
+	Notes  string `json:"notes"`
+}
+
+// ExportList is one list in an export or import payload.
+type ExportList struct {
+	Title       string               `json:"title"`
+	Description string               `json:"description"`
+	Type        domain.WatchlistType `json:"type"`
+	Items       []ExportItem         `json:"items"`
+}
+
+// Export is the importable snapshot of the caller's own lists.
+type Export struct {
+	Version    int          `json:"version"`
+	Watchlists []ExportList `json:"watchlists"`
+}
+
+// ImportResult reports what one imported list became. Skipped counts items
+// repeated within the same payload list.
+type ImportResult struct {
+	Title   string `json:"title"`
+	Items   int    `json:"items"`
+	Skipped int    `json:"skipped"`
+}
+
+// itemTMDBID reports the TMDB ID of an item's title, if the title is still
+// stored (a purged one has no relation to export).
+func itemTMDBID(it domain.WatchlistItem) (int64, bool) {
+	switch {
+	case it.Movie != nil:
+		return it.Movie.TMDBID, true
+	case it.Show != nil && it.Show.TMDBID != nil:
+		return *it.Show.TMDBID, true
+	}
+	return 0, false
+}
+
+// Export returns every list the caller owns, with items in position order.
+// Lists the caller only collaborates on are not theirs to export.
+func (s *Service) Export(ctx context.Context, userID uuid.UUID) (*Export, error) {
+	var lists []domain.Watchlist
+	err := s.DB.WithContext(ctx).
+		Where("owner_id = ?", userID).
+		Preload("Items", func(db *gorm.DB) *gorm.DB { return db.Order("position") }).
+		Preload("Items.Movie").Preload("Items.Show").
+		Order("created_at").
+		Find(&lists).Error
+	if err != nil {
+		return nil, err
+	}
+	out := &Export{Version: ExportVersion, Watchlists: []ExportList{}}
+	for _, w := range lists {
+		el := ExportList{Title: w.Title, Description: w.Description, Type: w.Type, Items: []ExportItem{}}
+		for _, it := range w.Items {
+			id, ok := itemTMDBID(it)
+			if !ok {
+				continue
+			}
+			el.Items = append(el.Items, ExportItem{TMDBID: id, Notes: it.Notes})
+		}
+		out.Watchlists = append(out.Watchlists, el)
+	}
+	return out, nil
+}
+
+// Import creates new lists owned by the caller from an export payload. Every
+// title is resolved through the catalog before anything is created (TMDB is
+// fetched for titles not stored yet), so a failure part-way creates nothing.
+// An item repeated within one payload list is skipped and counted.
+func (s *Service) Import(ctx context.Context, userID uuid.UUID, lists []ExportList) ([]ImportResult, error) {
+	if len(lists) == 0 {
+		return nil, svcerr.Invalid("no lists to import")
+	}
+	total := 0
+	for _, l := range lists {
+		total += len(l.Items)
+	}
+	if total > maxImportItems {
+		return nil, svcerr.Invalid("an import is limited to 1000 items")
+	}
+
+	type preparedList struct {
+		w     domain.Watchlist
+		items []domain.WatchlistItem
+		res   ImportResult
+	}
+	prepared := make([]preparedList, 0, len(lists))
+	for _, l := range lists {
+		title, err := validTitle(l.Title)
+		if err != nil {
+			return nil, err
+		}
+		desc, err := validDescription(l.Description)
+		if err != nil {
+			return nil, err
+		}
+		if l.Type != domain.WatchlistTypeMovie && l.Type != domain.WatchlistTypeShow {
+			return nil, svcerr.Invalid("type must be movie or show")
+		}
+		pl := preparedList{
+			w:   domain.Watchlist{OwnerID: userID, Title: title, Description: desc, Privacy: domain.PrivacyPrivate, Type: l.Type},
+			res: ImportResult{Title: title},
+		}
+		seen := map[int64]bool{}
+		for _, it := range l.Items {
+			if it.TMDBID <= 0 {
+				return nil, svcerr.Invalid("item tmdb_id must be positive")
+			}
+			notes, err := validNotes(it.Notes)
+			if err != nil {
+				return nil, err
+			}
+			if seen[it.TMDBID] {
+				pl.res.Skipped++
+				continue
+			}
+			seen[it.TMDBID] = true
+			item := domain.WatchlistItem{ItemType: l.Type, AddedByID: userID, Notes: notes, Position: len(pl.items)}
+			if l.Type == domain.WatchlistTypeMovie {
+				m, err := s.Catalog.EnsureMovie(ctx, it.TMDBID)
+				if err != nil {
+					return nil, err
+				}
+				item.MovieID = &m.ID
+			} else {
+				sh, err := s.Catalog.EnsureShow(ctx, it.TMDBID)
+				if err != nil {
+					return nil, err
+				}
+				item.ShowID = &sh.ID
+			}
+			pl.items = append(pl.items, item)
+			pl.res.Items++
+		}
+		prepared = append(prepared, pl)
+	}
+
+	if err := s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		for i := range prepared {
+			if err := tx.Create(&prepared[i].w).Error; err != nil {
+				return err
+			}
+			for j := range prepared[i].items {
+				prepared[i].items[j].WatchlistID = prepared[i].w.ID
+				if err := tx.Omit("Movie", "Show", "AddedBy").Create(&prepared[i].items[j]).Error; err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+
+	results := make([]ImportResult, 0, len(prepared))
+	for _, pl := range prepared {
+		results = append(results, pl.res)
+	}
+	return results, nil
+}

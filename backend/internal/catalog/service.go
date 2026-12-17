@@ -90,6 +90,28 @@ func (s *Service) Search(ctx context.Context, query string, page int) (*tmdb.Sea
 	return res, upstream(err)
 }
 
+// tmdbMediaType maps the app's kind words to TMDB's path segments.
+func tmdbMediaType(kind string) string {
+	if kind == "show" {
+		return "tv"
+	}
+	return "movie"
+}
+
+// Popular proxies TMDB's popular list; kind is "movie" or "show". The
+// handlers reject anything else before calling.
+func (s *Service) Popular(ctx context.Context, kind string, page int) (*tmdb.SearchResponse, error) {
+	res, err := s.TMDB.GetPopular(ctx, tmdbMediaType(kind), page)
+	return res, upstream(err)
+}
+
+// Recommendations proxies TMDB's per-title recommendations; kind is "movie"
+// or "show".
+func (s *Service) Recommendations(ctx context.Context, kind string, tmdbID int64, page int) (*tmdb.SearchResponse, error) {
+	res, err := s.TMDB.GetRecommendations(ctx, tmdbMediaType(kind), tmdbID, page)
+	return res, upstream(err)
+}
+
 // SyncGenres stores the current TMDB movie and TV genre lists.
 func (s *Service) SyncGenres(ctx context.Context) error {
 	genres, err := s.TMDB.Genres(ctx)

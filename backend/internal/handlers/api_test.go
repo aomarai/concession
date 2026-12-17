@@ -83,7 +83,7 @@ func newAPIWithLimits(t *testing.T, lim testLimits) *api {
 	gin.SetMode(gin.TestMode)
 	db := testutil.NewDB(t, &domain.User{}, &domain.Movie{}, &domain.Show{}, &domain.Genre{}, &domain.Review{},
 		&domain.Watchlist{}, &domain.WatchlistItem{}, &domain.Collaborator{}, &domain.UserWatchProgress{},
-		&domain.Notification{}, &domain.Friendship{})
+		&domain.Notification{}, &domain.Friendship{}, &domain.Season{}, &domain.Episode{})
 	cat := fakeCatalog{db}
 	r := gin.New()
 	g := r.Group("/api/v1", func(c *gin.Context) {

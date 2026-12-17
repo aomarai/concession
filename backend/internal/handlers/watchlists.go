@@ -21,6 +21,8 @@ func NewWatchlistHandler(svc *watchlist.Service) *WatchlistHandler {
 func (h *WatchlistHandler) RegisterRoutes(r gin.IRoutes) {
 	r.POST("/watchlists", h.Create)
 	r.GET("/watchlists", h.List)
+	r.GET("/watchlists/export", h.Export)
+	r.POST("/watchlists/import", h.Import)
 	r.GET("/watchlists/:id", h.Get)
 	r.PATCH("/watchlists/:id", h.Update)
 	r.DELETE("/watchlists/:id", h.Delete)
@@ -28,6 +30,47 @@ func (h *WatchlistHandler) RegisterRoutes(r gin.IRoutes) {
 	r.PUT("/watchlists/:id/items/order", h.Reorder)
 	r.PATCH("/watchlists/:id/items/:item_id", h.UpdateItem)
 	r.DELETE("/watchlists/:id/items/:item_id", h.RemoveItem)
+}
+
+// Export serves GET /api/v1/watchlists/export: the caller's own lists as an
+// importable JSON snapshot.
+func (h *WatchlistHandler) Export(c *gin.Context) {
+	userID, ok := currentUserID(c)
+	if !ok {
+		return
+	}
+	exp, err := h.svc.Export(c.Request.Context(), userID)
+	if err != nil {
+		RespondServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, exp)
+}
+
+// Import serves POST /api/v1/watchlists/import: it creates new lists owned
+// by the caller from an export payload. It touches nothing existing.
+func (h *WatchlistHandler) Import(c *gin.Context) {
+	userID, ok := currentUserID(c)
+	if !ok {
+		return
+	}
+	var req struct {
+		Version    int                    `json:"version"`
+		Watchlists []watchlist.ExportList `json:"watchlists"`
+	}
+	if !bindJSON(c, &req) {
+		return
+	}
+	if req.Version != 0 && req.Version != watchlist.ExportVersion {
+		RespondError(c, http.StatusBadRequest, "bad_request", "Unsupported export version")
+		return
+	}
+	results, err := h.svc.Import(c.Request.Context(), userID, req.Watchlists)
+	if err != nil {
+		RespondServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"watchlists": results})
 }
 
 func (h *WatchlistHandler) Create(c *gin.Context) {
