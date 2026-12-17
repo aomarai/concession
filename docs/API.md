@@ -14,7 +14,7 @@ Codes in use: `bad_request` (400), `invalid_token` (400; a password-reset or e-m
 
 ## Rate limits
 
-Limits are in memory and per server process (several instances multiply them), and are tuned with the environment variables in `docs/DEVELOPMENT.md`. A request over a limit gets `429` with code `rate_limited` and, for the request-rate limits, a `Retry-After` header (whole seconds until the next request would be allowed). The stream cap has no `Retry-After`: a slot frees whenever one of your streams closes.
+Limits are in memory and per server process (several instances multiply them), and are tuned with the environment variables in `docs/DEVELOPMENT.md`. A request over a limit gets `429` with code `rate_limited` and a `Retry-After` header (whole seconds until the next request would be allowed), except the stream cap: a slot frees whenever one of your streams closes. The sign-in lockout has its own `Retry-After` too: whole seconds until the failure window lapses.
 
 | What | Counted per | Default |
 |---|---|---|
@@ -23,6 +23,7 @@ Limits are in memory and per server process (several instances multiply them), a
 | Every authenticated route, counted after the session is validated | user | 600 / minute |
 | Sending a friend request (`POST /friends`) | user | 30 / hour |
 | Sending a list invitation (`POST /watchlists/:id/collaborators`) | user | 60 / hour |
+| Failed sign-in attempts (`POST /auth/login`): once the count reaches the limit inside a one-hour window from the first failure, the identifier is locked — even the right password then answers `429` until the window lapses. Keyed by the identifier as typed, never by the resolved account, so a lockout cannot reveal which accounts exist | identifier | off (`RATE_LIMIT_LOGIN_PER_ACCOUNT_PER_HOUR`, e.g. `5` / hour) |
 | Verification e-mail resend (`POST /me/verify-email`): the client-IP budget is checked first, then the account's | client IP, then user | 10 / hour per IP; 3 / hour per user |
 | Open live-update streams (`GET /watchlists/:id/events`): a further stream gets `429` until one closes | user | 10 at a time |
 
@@ -34,7 +35,7 @@ The client IP is the TCP peer unless the request comes through a proxy listed in
 |---|---|---|---|
 | GET | `/healthz` | no | Liveness + database ping. `200 {"status":"ok"}` or `503` |
 | POST | `/api/v1/auth/register` | no | Creates a local account. Body `{"email", "username", "display_name"?, "password"}`. `username` follows the same 3-32 character rule as `PATCH /me`; `display_name` defaults to the username; `password` is 12 characters minimum (72 bytes maximum, bcrypt's limit). Registration is open, so it shares the sign-in rate limit. Sets the `session_token` cookie and returns the user as `GET /me` does (`201`). A taken e-mail or username is `409`, an invalid field `400`. With a mailer configured, registration also e-mails a verification link; delivery never changes the reply |
-| POST | `/api/v1/auth/login` | no | Body `{"identifier", "password"}`, where `identifier` is an e-mail address or a username (any case). Sets the `session_token` cookie and returns the user (`200`). Every failure — unknown identifier, wrong password, or an account that only signs in through Google — is the same `401 unauthorized` with `"Incorrect e-mail, username or password"`, so the response cannot be used to discover which accounts exist |
+| POST | `/api/v1/auth/login` | no | Body `{"identifier", "password"}`, where `identifier` is an e-mail address or a username (any case). Sets the `session_token` cookie and returns the user (`200`). Every failure — unknown identifier, wrong password, or an account that only signs in through Google — is the same `401 unauthorized` with `"Incorrect e-mail, username or password"`, so the response cannot be used to discover which accounts exist. With `RATE_LIMIT_LOGIN_PER_ACCOUNT_PER_HOUR` set, repeated failures lock the identifier: further attempts answer `429 rate_limited` with `Retry-After` until the hour has passed, for unknown and known identifiers alike |
 | GET | `/api/v1/auth/google/login` | no | Starts Google OAuth; sets `oauth_state` cookie and redirects to Google |
 | GET | `/api/v1/auth/google/callback` | no | Completes login; sets `session_token` cookie and redirects to `/`. A Google identity with a Google-verified address joins an existing local password account that proved the same address here; it never takes one over, and an unverified local account with the same address keeps its password sign-in |
 | POST | `/api/v1/auth/logout` | no | Revokes the session and clears the cookie |

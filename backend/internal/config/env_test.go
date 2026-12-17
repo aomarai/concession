@@ -9,7 +9,7 @@ import (
 
 // allConfigEnvKeys lists every env var Config reads.
 var allConfigEnvKeys = []string{
-	"DB_DRIVER", "DB_HOST", "DB_USER", "DB_PASSWORD", "DB_NAME", "DB_PORT", "DB_SSLMODE", "RATE_LIMIT_AUTH_PER_MINUTE", "RATE_LIMIT_IP_PER_MINUTE", "RATE_LIMIT_API_PER_MINUTE", "RATE_LIMIT_FRIEND_REQUESTS_PER_HOUR", "RATE_LIMIT_INVITES_PER_HOUR", "MAX_EVENT_STREAMS_PER_USER", "TRUSTED_PROXIES",
+	"DB_DRIVER", "DB_HOST", "DB_USER", "DB_PASSWORD", "DB_NAME", "DB_PORT", "DB_SSLMODE", "RATE_LIMIT_AUTH_PER_MINUTE", "RATE_LIMIT_IP_PER_MINUTE", "RATE_LIMIT_API_PER_MINUTE", "RATE_LIMIT_FRIEND_REQUESTS_PER_HOUR", "RATE_LIMIT_INVITES_PER_HOUR", "RATE_LIMIT_LOGIN_PER_ACCOUNT_PER_HOUR", "MAX_EVENT_STREAMS_PER_USER", "TRUSTED_PROXIES",
 	"DB_PATH", "ENV", "JWT_SECRET", "PORT",
 	"COOKIE_SECURE", "COOKIE_HTTP_ONLY", "COOKIE_SAME_SITE", "COOKIE_PATH", "COOKIE_DOMAIN",
 	"SESSION_COOKIE_NAME", "SESSION_COOKIE_MAX_AGE",
@@ -397,12 +397,13 @@ func TestRateLimitOverridesAndZeroDisables(t *testing.T) {
 	unsetAllConfigEnv(t)
 	t.Setenv("RATE_LIMIT_AUTH_PER_MINUTE", "5")
 	t.Setenv("RATE_LIMIT_API_PER_MINUTE", "0") // an explicit 0 switches the limit off
+	t.Setenv("RATE_LIMIT_LOGIN_PER_ACCOUNT_PER_HOUR", "5")
 	t.Setenv("MAX_EVENT_STREAMS_PER_USER", "3")
 	cfg, err := Load(context.Background())
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if cfg.RateLimitAuthPerMinute != 5 || cfg.RateLimitAPIPerMinute != 0 || cfg.MaxEventStreamsPerUser != 3 {
+	if cfg.RateLimitAuthPerMinute != 5 || cfg.RateLimitAPIPerMinute != 0 || cfg.RateLimitLoginPerAccountPerHour != 5 || cfg.MaxEventStreamsPerUser != 3 {
 		t.Errorf("overrides not applied: %+v", cfg)
 	}
 }
@@ -431,7 +432,7 @@ func TestInvalidTrustedProxyIsRejected(t *testing.T) {
 func TestNegativeRateLimitsAreRejected(t *testing.T) {
 	for _, name := range []string{
 		"RATE_LIMIT_AUTH_PER_MINUTE", "RATE_LIMIT_IP_PER_MINUTE", "RATE_LIMIT_API_PER_MINUTE",
-		"RATE_LIMIT_FRIEND_REQUESTS_PER_HOUR", "RATE_LIMIT_INVITES_PER_HOUR", "MAX_EVENT_STREAMS_PER_USER",
+		"RATE_LIMIT_FRIEND_REQUESTS_PER_HOUR", "RATE_LIMIT_INVITES_PER_HOUR", "RATE_LIMIT_LOGIN_PER_ACCOUNT_PER_HOUR", "MAX_EVENT_STREAMS_PER_USER",
 	} {
 		t.Run(name, func(t *testing.T) {
 			unsetAllConfigEnv(t)

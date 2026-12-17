@@ -96,6 +96,7 @@ func (c *Config) Validate() error {
 		{"RATE_LIMIT_API_PER_MINUTE", c.RateLimitAPIPerMinute},
 		{"RATE_LIMIT_FRIEND_REQUESTS_PER_HOUR", c.RateLimitFriendRequestsPerHour},
 		{"RATE_LIMIT_INVITES_PER_HOUR", c.RateLimitInvitesPerHour},
+		{"RATE_LIMIT_LOGIN_PER_ACCOUNT_PER_HOUR", c.RateLimitLoginPerAccountPerHour},
 		{"MAX_EVENT_STREAMS_PER_USER", c.MaxEventStreamsPerUser},
 	} {
 		// A negative value is almost certainly a typo, and would silently
@@ -171,7 +172,11 @@ type Config struct {
 	RateLimitAPIPerMinute          int `env:"RATE_LIMIT_API_PER_MINUTE"`           // all authenticated routes, per user
 	RateLimitFriendRequestsPerHour int `env:"RATE_LIMIT_FRIEND_REQUESTS_PER_HOUR"` // sending friend requests, per user
 	RateLimitInvitesPerHour        int `env:"RATE_LIMIT_INVITES_PER_HOUR"`         // sending list invitations, per user
-	MaxEventStreamsPerUser         int `env:"MAX_EVENT_STREAMS_PER_USER"`          // concurrent live-update streams
+	// RateLimitLoginPerAccountPerHour counts failed sign-in attempts per
+	// identifier (the raw login input) per hour; 0 — the default — leaves
+	// sign-in unlimited.
+	RateLimitLoginPerAccountPerHour int `env:"RATE_LIMIT_LOGIN_PER_ACCOUNT_PER_HOUR"`
+	MaxEventStreamsPerUser          int `env:"MAX_EVENT_STREAMS_PER_USER"` // concurrent live-update streams
 
 	// TrustedProxies lists the proxies (IPs or CIDRs, comma-separated) whose
 	// X-Forwarded-For header is believed when finding the client IP. Empty
