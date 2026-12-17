@@ -205,6 +205,77 @@ func TestHandleLoginSessionFailure(t *testing.T) {
 	}
 }
 
+func newThrottledAuthHandler(t *testing.T) (*AuthHandler, *gorm.DB) {
+	t.Helper()
+	db := setupAuthHandlerTestDB(t)
+	cfg := newTestConfig(false)
+	cfg.RateLimitLoginPerAccountPerHour = 3
+	return NewAuthHandler(db, cfg), db
+}
+
+func TestHandleLoginLocksOutRepeatedFailures(t *testing.T) {
+	h, _ := newThrottledAuthHandler(t)
+	if w, _ := callAuth(t, h.HandleRegister, http.MethodPost, "/api/v1/auth/register", registrationBody, nil); w.Code != http.StatusCreated {
+		t.Fatalf("setup registration failed: %d", w.Code)
+	}
+
+	// The lockout is keyed by the normalised identifier, so mixed case
+	// cannot dodge it: three wrong passwords lock the identifier.
+	const wrong = `{"identifier":"GRACE.H","password":"wrong password here"}`
+	for i := range 3 {
+		if w, _ := callAuth(t, h.HandleLogin, http.MethodPost, "/api/v1/auth/login", wrong, nil); w.Code != http.StatusUnauthorized {
+			t.Fatalf("failure %d: expected 401, got %d: %s", i+1, w.Code, w.Body.String())
+		}
+	}
+
+	// Locked — in any case: even the right password answers 429 with a
+	// retry hint.
+	w, _ := callAuth(t, h.HandleLogin, http.MethodPost, "/api/v1/auth/login",
+		`{"identifier":"GrAcE.h","password":"correct horse battery"}`, nil)
+	if w.Code != http.StatusTooManyRequests || !strings.Contains(w.Body.String(), "rate_limited") {
+		t.Fatalf("expected 429 rate_limited, got %d: %s", w.Code, w.Body.String())
+	}
+	if retry := w.Header().Get("Retry-After"); retry == "" || retry == "0" {
+		t.Errorf("expected a positive Retry-After, got %q", retry)
+	}
+
+	// A different identifier keeps its own budget.
+	w, _ = callAuth(t, h.HandleLogin, http.MethodPost, "/api/v1/auth/login",
+		`{"identifier":"nobody@example.com","password":"correct horse battery"}`, nil)
+	if w.Code != http.StatusUnauthorized {
+		t.Errorf("expected 401 for the untouched identifier, got %d", w.Code)
+	}
+}
+
+func TestHandleLoginResetClearsTheCounter(t *testing.T) {
+	h, _ := newThrottledAuthHandler(t)
+	if w, _ := callAuth(t, h.HandleRegister, http.MethodPost, "/api/v1/auth/register", registrationBody, nil); w.Code != http.StatusCreated {
+		t.Fatalf("setup registration failed: %d", w.Code)
+	}
+	const wrong = `{"identifier":"grace.h","password":"wrong password here"}`
+	const right = `{"identifier":"grace.h","password":"correct horse battery"}`
+
+	// Two failures, then a success: the counter starts over…
+	for i := range 2 {
+		if w, _ := callAuth(t, h.HandleLogin, http.MethodPost, "/api/v1/auth/login", wrong, nil); w.Code != http.StatusUnauthorized {
+			t.Fatalf("failure %d: expected 401, got %d", i+1, w.Code)
+		}
+	}
+	if w, _ := callAuth(t, h.HandleLogin, http.MethodPost, "/api/v1/auth/login", right, nil); w.Code != http.StatusOK {
+		t.Fatalf("expected 200 for the right password, got %d", w.Code)
+	}
+	// …so the next three failures stay under the limit of three…
+	for i := range 3 {
+		if w, _ := callAuth(t, h.HandleLogin, http.MethodPost, "/api/v1/auth/login", wrong, nil); w.Code != http.StatusUnauthorized {
+			t.Fatalf("failure after reset %d: expected 401, got %d", i+1, w.Code)
+		}
+	}
+	// …and only the fourth locks.
+	if w, _ := callAuth(t, h.HandleLogin, http.MethodPost, "/api/v1/auth/login", wrong, nil); w.Code != http.StatusTooManyRequests {
+		t.Errorf("expected 429 after the fourth failure post-reset, got %d", w.Code)
+	}
+}
+
 func TestHandleSetPassword(t *testing.T) {
 	h, db := newLocalAuthHandler(t)
 	svc := auth.NewUserAuthService(db)

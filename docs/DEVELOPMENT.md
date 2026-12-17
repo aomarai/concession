@@ -33,6 +33,7 @@ All settings are environment variables (a `backend/.env` file is loaded if prese
 | `RATE_LIMIT_API_PER_MINUTE` | All authenticated routes per user (default `600`) |
 | `RATE_LIMIT_FRIEND_REQUESTS_PER_HOUR` | Friend requests sent per user (default `30`) |
 | `RATE_LIMIT_INVITES_PER_HOUR` | List invitations sent per user (default `60`) |
+| `RATE_LIMIT_LOGIN_PER_ACCOUNT_PER_HOUR` | Failed sign-in attempts per identifier before the sign-in lockout (default `0`, off) |
 | `MAX_EVENT_STREAMS_PER_USER` | Concurrent live-update streams per user (default `10`) |
 | `TRUSTED_PROXIES` | Comma-separated IPs/CIDRs of reverse proxies whose `X-Forwarded-For` is believed when finding the client IP. Empty (default) trusts none. **Behind a proxy set this**, otherwise every visitor shares the proxy's address and the per-IP sign-in limit applies to all of them at once; trust only proxies you control or anyone can spoof their address. An explicit `0` for any limit above switches it off; a negative value is rejected at startup |
 | `CORS_ALLOWED_ORIGINS` | Comma-separated browser origins (default `http://localhost:5173`) |

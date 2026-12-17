@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"time"
 
 	"github.com/aomarai/concession/internal/auth"
 	"github.com/aomarai/concession/internal/config"
 	"github.com/aomarai/concession/internal/logging"
 	"github.com/aomarai/concession/internal/mail"
+	"github.com/aomarai/concession/internal/ratelimit"
 	"github.com/gin-gonic/gin"
 	"golang.org/x/oauth2"
 	"gorm.io/gorm"
@@ -26,6 +28,10 @@ type AuthHandler struct {
 
 	// newState generates the OAuth CSRF state; overridable in tests.
 	newState func() (string, error)
+
+	// loginLockout throttles failed sign-in attempts per identifier; nil
+	// when the limit is switched off (see ratelimit.Lockout).
+	loginLockout *ratelimit.Lockout
 }
 
 func NewAuthHandler(db *gorm.DB, cfg *config.Config) *AuthHandler {
@@ -36,6 +42,7 @@ func NewAuthHandler(db *gorm.DB, cfg *config.Config) *AuthHandler {
 		newState: func() (string, error) {
 			return auth.GenerateRandomToken(32)
 		},
+		loginLockout: ratelimit.NewLockout(cfg.RateLimitLoginPerAccountPerHour, time.Hour),
 	}
 }
 

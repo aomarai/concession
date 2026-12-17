@@ -3,6 +3,7 @@ package handlers
 import (
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/aomarai/concession/internal/auth"
 	"github.com/aomarai/concession/internal/domain"
@@ -87,9 +88,19 @@ func (h *AuthHandler) HandleLogin(c *gin.Context) {
 		return
 	}
 
+	// The lockout key is the identifier as typed (normalised), never the
+	// resolved account: a locked identifier answers 429 whether or not an
+	// account exists, so the lockout cannot be probed for enumeration.
+	id := strings.ToLower(strings.TrimSpace(req.Identifier))
+	if locked, retry := h.loginLockout.Locked(id); locked {
+		respondRateLimited(c, retry)
+		return
+	}
+
 	user, err := h.user.AuthenticateLocal(c.Request.Context(), req.Identifier, req.Password)
 	if err != nil {
 		if errors.Is(err, auth.ErrInvalidCredentials) {
+			h.loginLockout.Failure(id)
 			logger.Warn("local sign-in failed")
 			RespondError(c, http.StatusUnauthorized, "unauthorized", "Incorrect e-mail, username or password")
 			return
@@ -99,6 +110,9 @@ func (h *AuthHandler) HandleLogin(c *gin.Context) {
 		return
 	}
 
+	// The credentials were right: the counter starts over, even if saving
+	// the session then fails.
+	h.loginLockout.Reset(id)
 	if !h.startSession(c, user) {
 		return
 	}
