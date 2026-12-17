@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	netmail "net/mail"
+	"net/url"
 	"os"
 	"strings"
 
@@ -107,6 +109,28 @@ func (c *Config) Validate() error {
 			return fmt.Errorf("TRUSTED_PROXIES: %q is neither an IP address nor a CIDR range", p)
 		}
 	}
+	// A configured mailer must be complete: a bad port, mode or sender
+	// address would otherwise fail every send at runtime instead of at startup.
+	if c.MailSMTPHost != "" {
+		if c.MailSMTPPort < 1 || c.MailSMTPPort > 65535 {
+			return fmt.Errorf("MAIL_SMTP_PORT=%d is out of range 1-65535", c.MailSMTPPort)
+		}
+		switch strings.ToLower(c.MailSMTPMode) {
+		case "starttls", "implicit", "none":
+		default:
+			return fmt.Errorf("MAIL_SMTP_MODE=%q is not one of starttls, implicit, none", c.MailSMTPMode)
+		}
+		from, err := netmail.ParseAddress(c.MailFrom)
+		if err != nil || from.Address != c.MailFrom {
+			return fmt.Errorf("MAIL_FROM %q must be a bare e-mail address", c.MailFrom)
+		}
+	}
+	if c.AppBaseURL != "" {
+		u, err := url.Parse(c.AppBaseURL)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return fmt.Errorf("APP_BASE_URL %q must be an http(s) URL with a host", c.AppBaseURL)
+		}
+	}
 	return nil
 }
 
@@ -156,6 +180,23 @@ type Config struct {
 
 	// TMDBBaseURL overrides the TMDB API base URL (tests, proxies). Empty = default.
 	TMDBBaseURL string `env:"TMDB_BASE_URL"`
+
+	// Mail is the transactional mailer (e-mail verification, password reset).
+	// An empty MailSMTPHost disables it: the app runs without mail and the
+	// flows that need it stay off.
+	MailSMTPHost     string `env:"MAIL_SMTP_HOST"`
+	MailSMTPPort     int    `env:"MAIL_SMTP_PORT"`
+	MailSMTPUsername string `env:"MAIL_SMTP_USERNAME"`
+	MailSMTPPassword string `env:"MAIL_SMTP_PASSWORD"`
+	// MailSMTPMode is starttls (the default), implicit or none; see
+	// internal/mail for what each means.
+	MailSMTPMode string `env:"MAIL_SMTP_MODE"`
+	// MailFrom is the bare sender address for transactional mail.
+	MailFrom string `env:"MAIL_FROM"`
+
+	// AppBaseURL is the public origin of the frontend; transactional e-mail
+	// links are built from it.
+	AppBaseURL string `env:"APP_BASE_URL"`
 }
 
 func Load(ctx context.Context) (*Config, error) {
@@ -211,6 +252,12 @@ func applyDefaults(cfg *Config) {
 	}
 	if _, ok := os.LookupEnv("OAUTH_STATE_COOKIE_NAME"); !ok {
 		cfg.OAuthStateCookieName = "oauth_state"
+	}
+	if _, ok := os.LookupEnv("MAIL_SMTP_PORT"); !ok {
+		cfg.MailSMTPPort = 587 // the STARTTLS submission port
+	}
+	if _, ok := os.LookupEnv("MAIL_SMTP_MODE"); !ok {
+		cfg.MailSMTPMode = "starttls"
 	}
 }
 

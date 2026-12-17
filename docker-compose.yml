@@ -50,6 +50,15 @@ services:
       # vouch for a client IP.
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-${FRONTEND_IP:-172.29.250.10}}
       TMDB_READ_ACCESS_TOKEN: ${TMDB_READ_ACCESS_TOKEN:-}
+      # Transactional mail is optional; without MAIL_SMTP_HOST the app runs
+      # without mail (e-mail verification and password reset stay off).
+      MAIL_SMTP_HOST: ${MAIL_SMTP_HOST:-}
+      MAIL_SMTP_PORT: ${MAIL_SMTP_PORT:-587}
+      MAIL_SMTP_USERNAME: ${MAIL_SMTP_USERNAME:-}
+      MAIL_SMTP_PASSWORD: ${MAIL_SMTP_PASSWORD:-}
+      MAIL_SMTP_MODE: ${MAIL_SMTP_MODE:-starttls}
+      MAIL_FROM: ${MAIL_FROM:-}
+      APP_BASE_URL: ${APP_BASE_URL:-}
     restart: unless-stopped
 
   frontend:

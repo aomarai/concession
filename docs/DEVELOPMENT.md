@@ -38,8 +38,12 @@ All settings are environment variables (a `backend/.env` file is loaded if prese
 | `CORS_ALLOWED_ORIGINS` | Comma-separated browser origins (default `http://localhost:5173`) |
 | `TMDB_READ_ACCESS_TOKEN` | TMDB v4 "API Read Access Token" (bearer). Without it the catalog endpoints fail with 502 and the server logs a warning |
 | `TMDB_BASE_URL` | Override the TMDB API URL (tests/proxies); default `https://api.themoviedb.org/3` |
+| `MAIL_SMTP_HOST` `MAIL_SMTP_PORT` `MAIL_SMTP_USERNAME` `MAIL_SMTP_PASSWORD` | Transactional mail (e-mail verification, password reset). An empty `MAIL_SMTP_HOST` (the default) disables mail entirely; the port defaults to `587` |
+| `MAIL_SMTP_MODE` | `starttls` (default), `implicit` (TLS from the first byte — usually port `465`) or `none` (plaintext; only for a relay you trust) |
+| `MAIL_FROM` | Bare sender address (`no-reply@example.com`, no display name); required when `MAIL_SMTP_HOST` is set |
+| `APP_BASE_URL` | Public origin of the frontend; links in transactional mail are built from it |
 
-Get a TMDB token at <https://www.themoviedb.org/settings/api> (use the "API Read Access Token", not the v3 API key). Genres are synced from TMDB at startup when a token is set.
+Get a TMDB token at <https://www.themoviedb.org/settings/api> (use the "API Read Access Token", not the v3 API key). Genres are synced from TMDB at startup when a token is set. The mail settings are checked at startup too: with `MAIL_SMTP_HOST` set the port must be 1–65535, `MAIL_SMTP_MODE` one of `starttls`/`implicit`/`none` and `MAIL_FROM` a bare e-mail address, so a half-configured mailer fails at boot instead of on every send.
 
 Never commit secrets; keep them in `backend/.env` or your environment.
 
