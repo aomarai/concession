@@ -84,6 +84,49 @@ describe('App auth gate', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(/needs the link from your reset e-mail/i)
   })
 
+  it('shows the verify page to a signed-out visitor', async () => {
+    vi.mocked(api.getMe).mockRejectedValue(new ApiError(401, 'unauthorized', 'no'))
+    renderWithProviders(<App />, { route: '/verify?token=tok' })
+    expect(await screen.findByRole('heading', { name: /verify your e-mail address/i })).toBeInTheDocument()
+  })
+
+  it('shows the verify page to a signed-in visitor too', async () => {
+    vi.mocked(api.getMe).mockResolvedValue(me)
+    renderWithProviders(<App />, { route: '/verify' })
+    expect(await screen.findByRole('heading', { name: /verify your e-mail address/i })).toBeInTheDocument()
+  })
+
+  it('nudges an unverified account and resends the link', async () => {
+    vi.mocked(api.getMe).mockResolvedValue({ ...me, is_email_verified: false })
+    vi.mocked(api.resendVerification).mockResolvedValue({ message: 'Verification e-mail sent.' })
+    renderWithProviders(<App />)
+    expect(await screen.findByRole('status')).toHaveTextContent(/not verified yet/i)
+
+    await userEvent.click(screen.getByRole('button', { name: /send verification e-mail/i }))
+
+    expect(api.resendVerification).toHaveBeenCalled()
+    expect(await screen.findByRole('status')).toHaveTextContent(/verification e-mail sent/i)
+    expect(screen.queryByRole('button', { name: /send verification e-mail/i })).not.toBeInTheDocument()
+  })
+
+  it('keeps the resend button and shows the error when the send fails', async () => {
+    vi.mocked(api.getMe).mockResolvedValue({ ...me, is_email_verified: false })
+    vi.mocked(api.resendVerification).mockRejectedValue(new ApiError(429, 'rate_limited', 'Too many requests. Try again later.'))
+    renderWithProviders(<App />)
+
+    await userEvent.click(await screen.findByRole('button', { name: /send verification e-mail/i }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/too many requests/i)
+    expect(screen.getByRole('button', { name: /send verification e-mail/i })).toBeEnabled()
+  })
+
+  it('stays quiet for a verified account', async () => {
+    vi.mocked(api.getMe).mockResolvedValue({ ...me, is_email_verified: true })
+    renderWithProviders(<App />)
+    await screen.findByText('Ada L')
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  })
+
   it('has an invites page', async () => {
     vi.mocked(api.getMe).mockResolvedValue(me)
     vi.mocked(api.listInvites).mockResolvedValue({ invites: [] })

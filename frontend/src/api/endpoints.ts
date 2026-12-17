@@ -18,6 +18,11 @@ export const requestPasswordReset = (email: string) =>
   request<{ message: string }>('/auth/password-reset', { method: 'POST', body: { email } })
 export const resetPassword = (token: string, password: string) =>
   request<{ message: string }>('/auth/password-reset/confirm', { method: 'POST', body: { token, password } })
+// E-mail verification: consume the link's token, or ask for a fresh link.
+export const verifyEmail = (token: string) =>
+  request<{ message: string }>('/auth/verify-email', { method: 'POST', body: { token } })
+export const resendVerification = () =>
+  request<{ message: string }>('/me/verify-email', { method: 'POST' })
 // Set a password, or change the existing one by supplying the current one.
 export const setPassword = (body: { current_password?: string; new_password: string }) =>
   request<void>('/me/password', { method: 'POST', body })

@@ -42,7 +42,7 @@ func (f *fakeMailer) messages() []mail.Message {
 	return append([]mail.Message(nil), f.sent...)
 }
 
-func newResetAuthHandler(t *testing.T) (*AuthHandler, *gorm.DB, *fakeMailer) {
+func newMailAuthHandler(t *testing.T) (*AuthHandler, *gorm.DB, *fakeMailer) {
 	t.Helper()
 	db := setupAuthHandlerTestDB(t)
 	cfg := newTestConfig(false)
@@ -126,7 +126,7 @@ func TestHandlePasswordResetUniformResponse(t *testing.T) {
 	const want = "If an account exists for that address, a reset link is on its way."
 
 	t.Run("unknown address", func(t *testing.T) {
-		h, db, fm := newResetAuthHandler(t)
+		h, db, fm := newMailAuthHandler(t)
 		w, _ := callAuth(t, h.HandlePasswordReset, http.MethodPost, "/auth/password-reset", `{"email":"nobody@example.com"}`, nil)
 		if w.Code != http.StatusOK {
 			t.Fatalf("status = %d, want 200", w.Code)
@@ -145,7 +145,7 @@ func TestHandlePasswordResetUniformResponse(t *testing.T) {
 	})
 
 	t.Run("known address", func(t *testing.T) {
-		h, db, fm := newResetAuthHandler(t)
+		h, db, fm := newMailAuthHandler(t)
 		u := seedResetUserRow(t, db)
 		w, _ := callAuth(t, h.HandlePasswordReset, http.MethodPost, "/auth/password-reset", `{"email":"RESET@Example.com"}`, nil)
 		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), want) {
@@ -171,7 +171,7 @@ func TestHandlePasswordResetUniformResponse(t *testing.T) {
 	})
 
 	t.Run("invalid body", func(t *testing.T) {
-		h, _, _ := newResetAuthHandler(t)
+		h, _, _ := newMailAuthHandler(t)
 		w, _ := callAuth(t, h.HandlePasswordReset, http.MethodPost, "/auth/password-reset", `{"email":`, nil)
 		if w.Code != http.StatusBadRequest {
 			t.Fatalf("status = %d, want 400", w.Code)
@@ -179,7 +179,7 @@ func TestHandlePasswordResetUniformResponse(t *testing.T) {
 	})
 
 	t.Run("database failure", func(t *testing.T) {
-		h, db, _ := newResetAuthHandler(t)
+		h, db, _ := newMailAuthHandler(t)
 		seedResetUserRow(t, db)
 		testutil.FailOn(t, db, "query", "users")
 		w, _ := callAuth(t, h.HandlePasswordReset, http.MethodPost, "/auth/password-reset", `{"email":"reset@example.com"}`, nil)
@@ -190,7 +190,7 @@ func TestHandlePasswordResetUniformResponse(t *testing.T) {
 }
 
 func TestHandlePasswordResetCooldown(t *testing.T) {
-	h, db, fm := newResetAuthHandler(t)
+	h, db, fm := newMailAuthHandler(t)
 	u := seedResetUserRow(t, db)
 
 	for range 2 {
@@ -208,7 +208,7 @@ func TestHandlePasswordResetCooldown(t *testing.T) {
 }
 
 func TestHandlePasswordResetSendFailureStillSucceeds(t *testing.T) {
-	h, db, fm := newResetAuthHandler(t)
+	h, db, fm := newMailAuthHandler(t)
 	u := seedResetUserRow(t, db)
 	fm.fail = true
 
@@ -235,7 +235,7 @@ func TestHandlePasswordResetConfirm(t *testing.T) {
 	}
 
 	t.Run("completes the reset and revokes sessions", func(t *testing.T) {
-		h, db, _ := newResetAuthHandler(t)
+		h, db, _ := newMailAuthHandler(t)
 		u := seedResetUserRow(t, db)
 		ctx := context.Background()
 		oldSession, err := auth.CreateSession(ctx, db, u.ID, "ua", "ip")
@@ -271,7 +271,7 @@ func TestHandlePasswordResetConfirm(t *testing.T) {
 	})
 
 	t.Run("invalid token", func(t *testing.T) {
-		h, _, _ := newResetAuthHandler(t)
+		h, _, _ := newMailAuthHandler(t)
 		w, _ := callAuth(t, h.HandlePasswordResetConfirm, http.MethodPost, "/auth/password-reset/confirm",
 			`{"token":"nope","password":"brand new password"}`, nil)
 		if w.Code != http.StatusBadRequest {
@@ -283,7 +283,7 @@ func TestHandlePasswordResetConfirm(t *testing.T) {
 	})
 
 	t.Run("expired token", func(t *testing.T) {
-		h, db, _ := newResetAuthHandler(t)
+		h, db, _ := newMailAuthHandler(t)
 		u := seedResetUserRow(t, db)
 		raw := newToken(t, db, u, -time.Hour)
 		w, _ := callAuth(t, h.HandlePasswordResetConfirm, http.MethodPost, "/auth/password-reset/confirm",
@@ -294,7 +294,7 @@ func TestHandlePasswordResetConfirm(t *testing.T) {
 	})
 
 	t.Run("token is single use", func(t *testing.T) {
-		h, db, _ := newResetAuthHandler(t)
+		h, db, _ := newMailAuthHandler(t)
 		u := seedResetUserRow(t, db)
 		raw := newToken(t, db, u, time.Hour)
 		body := `{"token":"` + raw + `","password":"brand new password"}`
@@ -308,7 +308,7 @@ func TestHandlePasswordResetConfirm(t *testing.T) {
 	})
 
 	t.Run("weak password keeps the token usable", func(t *testing.T) {
-		h, db, _ := newResetAuthHandler(t)
+		h, db, _ := newMailAuthHandler(t)
 		u := seedResetUserRow(t, db)
 		raw := newToken(t, db, u, time.Hour)
 
@@ -329,7 +329,7 @@ func TestHandlePasswordResetConfirm(t *testing.T) {
 	})
 
 	t.Run("invalid body", func(t *testing.T) {
-		h, _, _ := newResetAuthHandler(t)
+		h, _, _ := newMailAuthHandler(t)
 		w, _ := callAuth(t, h.HandlePasswordResetConfirm, http.MethodPost, "/auth/password-reset/confirm", `nope`, nil)
 		if w.Code != http.StatusBadRequest {
 			t.Fatalf("status = %d, want 400", w.Code)
@@ -337,7 +337,7 @@ func TestHandlePasswordResetConfirm(t *testing.T) {
 	})
 
 	t.Run("database failure", func(t *testing.T) {
-		h, db, _ := newResetAuthHandler(t)
+		h, db, _ := newMailAuthHandler(t)
 		u := seedResetUserRow(t, db)
 		raw := newToken(t, db, u, time.Hour)
 		testutil.FailOn(t, db, "update", "email_tokens")

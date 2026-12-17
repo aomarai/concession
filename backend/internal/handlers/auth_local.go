@@ -12,9 +12,11 @@ import (
 	"gorm.io/gorm"
 )
 
-// RegisterRoutes mounts the authenticated password endpoints on r.
+// RegisterRoutes mounts the authenticated password and verification
+// endpoints on r.
 func (h *AuthHandler) RegisterRoutes(r gin.IRoutes) {
 	r.POST("/me/password", h.HandleSetPassword)
+	r.POST("/me/verify-email", h.HandleResendVerification)
 }
 
 // startSession issues a session for user and sets the cookie. It reports
@@ -67,6 +69,7 @@ func (h *AuthHandler) HandleRegister(c *gin.Context) {
 	if !h.startSession(c, user) {
 		return
 	}
+	h.sendVerificationMail(c, user)
 	c.JSON(http.StatusCreated, user)
 }
 

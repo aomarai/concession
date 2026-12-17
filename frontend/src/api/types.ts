@@ -4,6 +4,8 @@ export interface User {
   email?: string
   display_name: string
   avatar_url: string
+  /** Whether the account has proved its e-mail address (local registrations start unverified). */
+  is_email_verified?: boolean
   /** Whether the account has a local password (Google-only accounts do not). */
   has_password?: boolean
 }

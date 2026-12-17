@@ -130,6 +130,7 @@ func setupRouter(db *gorm.DB, cfg *config.Config, h apiHandlers, logger *slog.Lo
 	apiV1.POST("/auth/register", signIn, h.Auth.HandleRegister)
 	apiV1.POST("/auth/password-reset", signIn, h.Auth.HandlePasswordReset)
 	apiV1.POST("/auth/password-reset/confirm", signIn, h.Auth.HandlePasswordResetConfirm)
+	apiV1.POST("/auth/verify-email", signIn, h.Auth.HandleVerifyEmail)
 	apiV1.POST("/auth/logout", signIn, h.Auth.HandleLogout)
 
 	// Authenticated routes: a per-IP budget charged before the session lookup

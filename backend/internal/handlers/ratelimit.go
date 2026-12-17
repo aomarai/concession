@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/aomarai/concession/internal/ratelimit"
 	"github.com/gin-gonic/gin"
@@ -45,11 +46,16 @@ func RateLimit(l *ratelimit.Limiter, key KeyFunc) gin.HandlerFunc {
 		if ok {
 			return // no c.Next() needed: gin runs the rest of the chain unless the request is aborted
 		}
-		// A denied request always has a positive wait, so this is at least 1.
-		secs := max(1, int(math.Ceil(retry.Seconds())))
-		c.Header("Retry-After", strconv.Itoa(secs))
-		RespondError(c, http.StatusTooManyRequests, "rate_limited", "Too many requests. Try again later.")
+		respondRateLimited(c, retry)
 	}
+}
+
+// respondRateLimited answers 429 with the Retry-After header every limiter in
+// the app uses. A denied request always has a positive wait, so it is at least 1.
+func respondRateLimited(c *gin.Context, retry time.Duration) {
+	secs := max(1, int(math.Ceil(retry.Seconds())))
+	c.Header("Retry-After", strconv.Itoa(secs))
+	RespondError(c, http.StatusTooManyRequests, "rate_limited", "Too many requests. Try again later.")
 }
 
 // withMiddleware returns the handler chain for a route: the optional
