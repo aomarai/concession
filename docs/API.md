@@ -10,7 +10,7 @@ Every error uses the same shape:
 { "error": { "code": "unauthorized", "message": "Unauthorized" } }
 ```
 
-Codes in use: `bad_request` (400), `unauthorized` (401), `forbidden` (403), `not_found` (404; also returned for unknown routes), `method_not_allowed` (405), `conflict` (409), `rate_limited` (429), `internal_error` (500; also returned if a handler panics), `upstream_error` (502), `unhealthy` (503). Request bodies must be JSON and are limited to 1 MiB.
+Codes in use: `bad_request` (400), `invalid_token` (400; a password-reset token that is unknown, expired or already used), `unauthorized` (401), `forbidden` (403), `not_found` (404; also returned for unknown routes), `method_not_allowed` (405), `conflict` (409), `rate_limited` (429), `internal_error` (500; also returned if a handler panics), `upstream_error` (502), `unhealthy` (503), `service_unavailable` (503; a flow the server cannot run, e.g. password reset without a configured mailer). Request bodies must be JSON and are limited to 1 MiB.
 
 ## Rate limits
 
@@ -18,7 +18,7 @@ Limits are in memory and per server process (several instances multiply them), a
 
 | What | Counted per | Default |
 |---|---|---|
-| Sign-in routes (`/auth/google/login`, `/auth/google/callback`, `/auth/login`, `/auth/register`, `/auth/logout`), one shared budget | client IP | 30 / minute |
+| Sign-in routes (`/auth/google/login`, `/auth/google/callback`, `/auth/login`, `/auth/register`, `/auth/logout`, `/auth/password-reset`, `/auth/password-reset/confirm`), one shared budget | client IP | 30 / minute |
 | Every authenticated route, charged *before* the session is looked up, so floods of missing or bad cookies cost something (a high ceiling meant for abuse, not for normal use behind a shared address) | client IP | 1200 / minute |
 | Every authenticated route, counted after the session is validated | user | 600 / minute |
 | Sending a friend request (`POST /friends`) | user | 30 / hour |
@@ -37,10 +37,12 @@ The client IP is the TCP peer unless the request comes through a proxy listed in
 | GET | `/api/v1/auth/google/login` | no | Starts Google OAuth; sets `oauth_state` cookie and redirects to Google |
 | GET | `/api/v1/auth/google/callback` | no | Completes login; sets `session_token` cookie and redirects to `/` |
 | POST | `/api/v1/auth/logout` | no | Revokes the session and clears the cookie |
+| POST | `/api/v1/auth/password-reset` | no | Body `{"email"}`. E-mails a single-use reset link (valid one hour) to a local account. Every reply is the same `200 {"message": "If an account exists for that address, a reset link is on its way."}` — unknown address, a still-valid link (at most one e-mail per hour per account) and a failed send all answer identically, so the endpoint cannot enumerate accounts. `503 service_unavailable` when no mailer is configured. Shares the sign-in rate limit |
+| POST | `/api/v1/auth/password-reset/confirm` | no | Body `{"token", "password"}`, the token taken from the e-mailed link. Single use; `password` follows the registration rule (a weak password leaves the token usable). An unknown, expired or already-used token is `400 invalid_token` whatever the reason. Success (`200`) sets the new password and revokes every session of the account |
 | GET | `/api/v1/me` | yes | The current user, including their own e-mail address and `has_password` (whether a local password is set; Google-only accounts report `false`) |
 | POST | `/api/v1/me/password` | yes | Sets a local password, or changes it. Body `{"new_password", "current_password"?}`; `new_password` follows the registration rule (12 characters minimum, 72 bytes maximum). `current_password` is required only when a password is already set (`400` if it is missing or wrong). `204`. Passwords are stored as bcrypt (cost 12) hashes and are never returned |
 | PATCH | `/api/v1/me` | yes | Body with `display_name` and/or `username`. `display_name`: 1-50 characters, no control characters. `username`: 3-32 characters of `a-z`, `0-9`, `.`, `_`, `-` (upper case is lower-cased; no `@`, so it can never look like an e-mail address). Any invalid field rejects the whole request (`400`); a taken username is `409`. Returns the updated user. New accounts start with their Google e-mail as the username, which stays valid until changed |
-| DELETE | `/api/v1/me` | yes | Permanently deletes the account. Body `{"confirm": "<your username or e-mail>"}` (any case), otherwise `400` and nothing is deleted. Removes your lists (with their items and members), memberships, reviews, watch progress, friendships, notifications to you and about you, sessions and the Google link, and clears the session cookie. Items you added to other people's lists stay, attributed to the list's owner. The e-mail address is freed, so the same Google account can sign up again as a new, empty account. `204` |
+| DELETE | `/api/v1/me` | yes | Permanently deletes the account. Body `{"confirm": "<your username or e-mail>"}` (any case), otherwise `400` and nothing is deleted. Removes your lists (with their items and members), memberships, reviews, watch progress, friendships, notifications to you and about you, sessions, e-mail tokens and the Google link, and clears the session cookie. Items you added to other people's lists stay, attributed to the list's owner. The e-mail address is freed, so the same Google account can sign up again as a new, empty account. `204` |
 | GET | `/api/v1/search?q=&page=` | yes | Search movies and TV shows on TMDB (people are filtered out). Empty `q` returns no results. `page` ≥ 1 |
 | GET | `/api/v1/movies/:tmdb_id` | yes | A movie by TMDB ID, with genres and top-billed actors |
 | GET | `/api/v1/shows/:tmdb_id` | yes | A show by TMDB ID, with genres and season summaries |

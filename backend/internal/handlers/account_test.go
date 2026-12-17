@@ -14,7 +14,7 @@ import (
 
 func accountModels() []any {
 	return []any{
-		&domain.User{}, &domain.OAuthAccount{}, &domain.Session{}, &domain.Movie{}, &domain.Show{}, &domain.Genre{},
+		&domain.User{}, &domain.OAuthAccount{}, &domain.Session{}, &domain.EmailToken{}, &domain.Movie{}, &domain.Show{}, &domain.Genre{},
 		&domain.Review{}, &domain.Watchlist{}, &domain.WatchlistItem{}, &domain.Collaborator{},
 		&domain.UserWatchProgress{}, &domain.Notification{}, &domain.Friendship{},
 	}

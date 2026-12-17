@@ -14,7 +14,7 @@ func allModels() []any {
 	return []any{
 		&User{}, &OAuthAccount{}, &Movie{}, &Show{}, &Season{}, &Episode{}, &Genre{},
 		&Review{}, &Watchlist{}, &WatchlistItem{}, &Collaborator{}, &UserWatchProgress{}, &Session{},
-		&Friendship{}, &Notification{},
+		&Friendship{}, &Notification{}, &EmailToken{},
 	}
 }
 

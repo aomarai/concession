@@ -348,3 +348,45 @@ func TestRevokeSession(t *testing.T) {
 		}
 	})
 }
+
+func TestRevokeUserSessions(t *testing.T) {
+	db := setupTestDB(t)
+	ctx := context.Background()
+	userID := uuid.New()
+
+	live1, err := CreateSession(ctx, db, userID, "agent-1", "ip")
+	if err != nil {
+		t.Fatal(err)
+	}
+	live2, err := CreateSession(ctx, db, userID, "agent-2", "ip")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Another user's session must survive.
+	otherID := uuid.New()
+	otherRaw, err := CreateSession(ctx, db, otherID, "agent", "ip")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := RevokeUserSessions(ctx, db, userID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ValidateSession(ctx, db, live1); err == nil {
+		t.Error("the first session of the user survived")
+	}
+	if _, err := ValidateSession(ctx, db, live2); err == nil {
+		t.Error("the second session of the user survived")
+	}
+	if _, err := ValidateSession(ctx, db, otherRaw); err != nil {
+		t.Errorf("another user's session was revoked: %v", err)
+	}
+
+	// Calling it again — and for a user without sessions — is a no-op, not an error.
+	if err := RevokeUserSessions(ctx, db, userID); err != nil {
+		t.Fatalf("second call: %v", err)
+	}
+	if err := RevokeUserSessions(ctx, db, uuid.New()); err != nil {
+		t.Fatalf("unknown user: %v", err)
+	}
+}

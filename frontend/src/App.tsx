@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Link, NavLink, Route, Routes } from 'react-router-dom'
+import { Link, NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiError } from './api/client'
 import { getMe, getUnreadCount, logout } from './api/endpoints'
@@ -13,6 +13,7 @@ import ListPage from './pages/ListPage'
 import ListsPage from './pages/ListsPage'
 import NotificationsPage from './pages/NotificationsPage'
 import ProfilePage from './pages/ProfilePage'
+import ResetPasswordPage from './pages/ResetPasswordPage'
 import SearchPage from './pages/SearchPage'
 import SharedListPage from './pages/SharedListPage'
 import SignInPage from './pages/SignInPage'
@@ -34,12 +35,16 @@ function UnreadBadge() {
 
 export default function App() {
   const qc = useQueryClient()
+  const location = useLocation()
   const me = useQuery({ queryKey: ['me'], queryFn: getMe, retry: false })
   const signOut = useMutation({
     mutationFn: logout,
     onSuccess: () => qc.resetQueries(),
   })
 
+  // The reset link is standalone: it works signed in or out and needs none of
+  // the app shell.
+  if (location.pathname === '/reset') return <ResetPasswordPage />
   if (me.isPending) return <p className="t-body p-8 text-ink-muted">Loading…</p>
   if (me.isError) {
     if (me.error instanceof ApiError && me.error.status === 401) return <SignInPage />

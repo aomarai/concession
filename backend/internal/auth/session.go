@@ -79,3 +79,13 @@ func RevokeSession(ctx context.Context, db *gorm.DB, rawToken string) error {
 		Where("token_hash = ?", hash).
 		Update("revoked", true).Error
 }
+
+// RevokeUserSessions revokes every unrevoked session of a user. A completed
+// password reset means whatever is signed in — including a stolen cookie —
+// has to sign in again with the new password.
+func RevokeUserSessions(ctx context.Context, db *gorm.DB, userID uuid.UUID) error {
+	return db.WithContext(ctx).
+		Model(&domain.Session{}).
+		Where("user_id = ? AND revoked = ?", userID, false).
+		Update("revoked", true).Error
+}
